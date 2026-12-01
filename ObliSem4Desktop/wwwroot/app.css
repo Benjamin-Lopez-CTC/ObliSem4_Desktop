@@ -1,19 +1,230 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
+/* Swiss Precision Design System Tokens (design/tokens.json & design/globals.css) */
+:root {
+    --font-sans: "Inter", system-ui, -apple-system, sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+    --radius-badge: 4px;
+    --radius-control: 6px;
+    --radius-card: 8px;
+    --radius-modal: 10px;
+    --radius-pill: 9999px;
+
+    --bg-canvas: #F8F9FA;
+    --bg-surface: #FFFFFF;
+    --bg-elevated: #F4F4F5;
+    --border-hairline: #E4E4E7;
+    --border-strong: #D4D4D8;
+    --text-ink: #09090B;
+    --text-subtext: #71717A;
+    --text-muted: #A1A1AA;
+    --btn-primary-bg: #09090B;
+    --btn-primary-text: #FAFAFA;
+    --danger: #E11D48;
+    --danger-soft: rgba(225, 29, 72, 0.10);
+    --danger-border: rgba(244, 63, 94, 0.28);
+    --shadow-card: 0 1px 2px 0 rgba(0, 0, 0, 0.03);
+
+    /* Accents (design/tokens.json) */
+    --accent-red: #F43F5E;
+    --accent-red-soft: rgba(244, 63, 94, 0.12);
+    --accent-red-border: rgba(244, 63, 94, 0.28);
+    --accent-red-text: #BE123C;
+
+    --accent-orange: #F97316;
+    --accent-orange-soft: rgba(249, 115, 22, 0.12);
+    --accent-orange-border: rgba(249, 115, 22, 0.28);
+    --accent-orange-text: #C2410C;
+
+    --accent-yellow: #EAB308;
+    --accent-yellow-soft: rgba(234, 179, 8, 0.14);
+    --accent-yellow-border: rgba(234, 179, 8, 0.32);
+    --accent-yellow-text: #A16207;
+
+    --accent-green: #10B981;
+    --accent-green-soft: rgba(16, 185, 129, 0.12);
+    --accent-green-border: rgba(16, 185, 129, 0.28);
+    --accent-green-text: #047857;
+
+    --accent-blue: #3B82F6;
+    --accent-blue-soft: rgba(59, 130, 246, 0.12);
+    --accent-blue-border: rgba(59, 130, 246, 0.28);
+    --accent-blue-text: #1D4ED8;
+
+    --accent-purple: #A855F7;
+    --accent-purple-soft: rgba(168, 85, 247, 0.12);
+    --accent-purple-border: rgba(168, 85, 247, 0.28);
+    --accent-purple-text: #7E22CE;
+
+    --accent-neutral: #71717A;
+    --accent-neutral-soft: rgba(113, 113, 122, 0.12);
+    --accent-neutral-border: rgba(113, 113, 122, 0.28);
+    --accent-neutral-text: #52525B;
+}
+
+.dark,
+[data-bs-theme="dark"] {
+    --bg-canvas: #09090B;
+    --bg-surface: #111114;
+    --bg-elevated: #18181B;
+    --border-hairline: #242429;
+    --border-strong: #32323A;
+    --text-ink: #FAFAFA;
+    --text-subtext: #A1A1AA;
+    --text-muted: #71717A;
+    --btn-primary-bg: #FAFAFA;
+    --btn-primary-text: #09090B;
+    --danger: #FB7185;
+    --danger-soft: rgba(244, 63, 94, 0.14);
+    --danger-border: rgba(244, 63, 94, 0.28);
+    --shadow-card: 0 1px 2px 0 rgba(0, 0, 0, 0.35);
+
+    --accent-red-text: #FB7185;
+    --accent-orange-text: #FB923C;
+    --accent-yellow-text: #FACC15;
+    --accent-green-text: #34D399;
+    --accent-blue-text: #60A5FA;
+    --accent-purple-text: #C084FC;
+    --accent-neutral-text: #A1A1AA;
+}
+
 html, body {
-    font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+    font-family: var(--font-sans);
+    background-color: var(--bg-canvas);
+    color: var(--text-ink);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+}
+
+/* Primitivas reutilizables Swiss Precision */
+.swiss-card {
+    background-color: var(--bg-surface);
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-card);
+}
+
+.swiss-card-interactive {
+    transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.swiss-card-interactive:hover {
+    border-color: var(--border-strong);
+}
+
+.swiss-input {
+    background-color: var(--bg-surface);
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--radius-control);
+    color: var(--text-ink);
+    font-family: var(--font-sans);
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    transition: border-color 120ms ease, box-shadow 120ms ease, background-color 120ms ease;
+}
+
+.swiss-input::placeholder {
+    color: var(--text-muted);
+}
+
+.swiss-input:hover:not(:disabled):not(:focus) {
+    border-color: var(--border-strong);
+}
+
+.swiss-input:focus {
+    outline: none;
+    border-color: var(--text-ink);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--text-ink) 12%, transparent);
+}
+
+.swiss-input:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+    background-color: var(--bg-elevated);
+}
+
+.swiss-input-error,
+.swiss-input.invalid {
+    outline: none;
+    border-color: var(--danger);
+    background-color: var(--danger-soft);
+}
+
+.swiss-input-error:focus,
+.swiss-input.invalid:focus {
+    outline: none;
+    border-color: var(--danger);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--danger) 18%, transparent);
+}
+
+.swiss-input.valid.modified:not([type=checkbox]) {
+    outline: none;
+    border-color: var(--border-strong);
+}
+
+.swiss-btn-primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    background-color: var(--btn-primary-bg);
+    color: var(--btn-primary-text);
+    border: 1px solid var(--btn-primary-bg);
+    border-radius: var(--radius-control);
+    font-family: var(--font-sans);
+    font-size: 0.875rem;
+    font-weight: 500;
+    line-height: 1.25rem;
+    padding: 0.5rem 0.875rem;
+    cursor: pointer;
+    box-shadow: var(--shadow-card);
+    transition: opacity 120ms ease, transform 120ms ease, box-shadow 120ms ease;
+}
+
+.swiss-btn-primary:hover:not(:disabled) {
+    opacity: 0.9;
+    color: var(--btn-primary-text);
+}
+
+.swiss-btn-primary:active:not(:disabled) {
+    transform: scale(0.98);
+}
+
+.swiss-btn-primary:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--bg-surface), 0 0 0 4px var(--text-ink);
+}
+
+.swiss-btn-primary:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+    transform: none;
+    box-shadow: none;
+}
+
+.swiss-alert-danger {
+    background-color: var(--danger-soft);
+    border: 1px solid var(--danger-border);
+    border-radius: var(--radius-control);
+    color: var(--danger);
+    font-size: 0.8125rem;
+    line-height: 1.4;
+    padding: 0.625rem 0.75rem;
 }
 
 a, .btn-link {
-    color: #006bb7;
+    color: var(--text-ink);
 }
 
 .btn-primary {
-    color: #fff;
-    background-color: #1b6ec2;
-    border-color: #1861ac;
+    color: var(--btn-primary-text);
+    background-color: var(--btn-primary-bg);
+    border-color: var(--btn-primary-bg);
 }
 
 .btn:focus, .btn:active:focus, .btn-link.nav-link:focus, .form-control:focus, .form-check-input:focus {
-  box-shadow: 0 0 0 0.1rem white, 0 0 0 0.25rem #258cfb;
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--text-ink) 12%, transparent);
 }
 
 .content {
@@ -25,15 +236,28 @@ h1:focus {
 }
 
 .valid.modified:not([type=checkbox]) {
-    outline: 1px solid #26b050;
+    outline: 1px solid var(--accent-green);
 }
 
 .invalid {
-    outline: 1px solid #e50000;
+    outline: 1px solid var(--danger);
 }
 
 .validation-message {
-    color: #e50000;
+    color: var(--danger);
+    font-size: 0.75rem;
+    line-height: 1.35;
+}
+
+.validation-errors {
+    list-style: none;
+    margin: 0 0 1rem 0;
+    padding: 0.625rem 0.75rem;
+    background-color: var(--danger-soft);
+    border: 1px solid var(--danger-border);
+    border-radius: var(--radius-control);
+    color: var(--danger);
+    font-size: 0.8125rem;
 }
 
 .blazor-error-boundary {
@@ -47,11 +271,11 @@ h1:focus {
     }
 
 .darker-border-checkbox.form-check-input {
-    border-color: #929292;
+    border-color: var(--border-strong);
 }
 
 .form-floating > .form-control-plaintext::placeholder, .form-floating > .form-control::placeholder {
-    color: var(--bs-secondary-color);
+    color: var(--text-muted);
     text-align: end;
 }
 

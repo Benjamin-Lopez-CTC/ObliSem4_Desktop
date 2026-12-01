@@ -1,4 +1,5 @@
 ﻿@page "/register"
+@layout AuthLayout
 @rendermode InteractiveServer
 
 @using ObliSem4Desktop.DTO.Users
@@ -7,35 +8,62 @@
 @inject UserApiService UserService
 @inject NavigationManager Navigation
 
-<h3>Crear cuenta</h3>
+<PageTitle>Crear cuenta</PageTitle>
 
-<EditForm Model="@usuario" OnValidSubmit="Registrar" FormName="registroUsuario">
-    <DataAnnotationsValidator />
-    <ValidationSummary />
+<section class="swiss-card auth-card" aria-labelledby="register-heading">
+    <header class="auth-header">
+        <h1 id="register-heading" class="auth-title">Crear cuenta</h1>
+        <p class="auth-subtitle">Completá tus datos para empezar a organizar tus tareas.</p>
+    </header>
 
-    <div class="mb-3">
-        <label>Email</label>
-        <InputText class="form-control" @bind-Value="usuario.Email" />
-    </div>
+    @if (mensaje != null)
+    {
+        <div class="swiss-alert-danger auth-alert" role="alert">
+            <span class="auth-alert-dot" aria-hidden="true"></span>
+            <span>@mensaje</span>
+        </div>
+    }
 
-    <div class="mb-3">
-        <label>Contraseña</label>
-        <InputText type="password" class="form-control" @bind-Value="usuario.Password" />
-    </div>
+    <EditForm Model="@usuario" OnValidSubmit="Registrar" FormName="registroUsuario">
+        <DataAnnotationsValidator />
 
-    <button type="submit"
-            class="btn btn-success">
+        <div class="auth-fields">
+            <div class="auth-field">
+                <label class="auth-label" for="register-email">Email</label>
+                <InputText id="register-email"
+                           type="email"
+                           class="swiss-input auth-input"
+                           placeholder="nombre@ejemplo.com"
+                           autocomplete="email"
+                           maxlength="255"
+                           @bind-Value="usuario.Email" />
+                <ValidationMessage For="@(() => usuario.Email)" />
+            </div>
 
-        @("Crear cuenta")
+            <div class="auth-field">
+                <label class="auth-label" for="register-password">Contraseña</label>
+                <InputText id="register-password"
+                           type="password"
+                           class="swiss-input auth-input"
+                           placeholder="Mínimo 8 caracteres"
+                           autocomplete="new-password"
+                           maxlength="50"
+                           @bind-Value="usuario.Password" />
+                <p class="auth-hint">8–50 caracteres, letras y números</p>
+                <ValidationMessage For="@(() => usuario.Password)" />
+            </div>
+        </div>
 
-    </button>
+        <button type="submit" class="swiss-btn-primary auth-submit">
+            Crear cuenta
+        </button>
+    </EditForm>
 
-</EditForm>
-
-@if (mensaje != null)
-{
-    <p class="mt-3 text-danger">@mensaje</p>
-}
+    <footer class="auth-footer">
+        <span class="auth-footer-text">¿Ya tenés cuenta?</span>
+        <a class="auth-link" href="/login">Iniciá sesión</a>
+    </footer>
+</section>
 
 @code {
     private UserRegisterDto usuario = new();
