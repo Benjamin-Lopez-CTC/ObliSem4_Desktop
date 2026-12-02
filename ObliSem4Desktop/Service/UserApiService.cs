@@ -1,4 +1,6 @@
-﻿using ObliSem4Desktop.DTO.Users;
+using ObliSem4Desktop.DTO.Users;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
 
 namespace ObliSem4Desktop.Service
 {
@@ -13,7 +15,15 @@ namespace ObliSem4Desktop.Service
             _sesion = sesion;
         }
 
-        //Register: api/users/register
+        private void AttachToken()
+        {
+            _http.DefaultRequestHeaders.Authorization =
+                string.IsNullOrEmpty(_sesion.Token)
+                    ? null
+                    : new AuthenticationHeaderValue("Bearer", _sesion.Token);
+        }
+
+        // POST: api/users/register
         public async Task<AuthResponseDto> RegisterAsync(UserRegisterDto dto)
         {
             var response = await _http.PostAsJsonAsync("api/users/register", dto);
@@ -27,7 +37,7 @@ namespace ObliSem4Desktop.Service
             return auth;
         }
 
-        //Login: api/users/login
+        // POST: api/users/login
         public async Task<AuthResponseDto> LoginAsync(UserLoginDto dto)
         {
             var response = await _http.PostAsJsonAsync("api/users/login", dto);
@@ -41,7 +51,34 @@ namespace ObliSem4Desktop.Service
             return auth;
         }
 
-        //Logout
+        // GET: api/users/me
+        public async Task<UserReadDto> GetMeAsync()
+        {
+            AttachToken();
+
+            var response = await _http.GetAsync("api/users/me");
+            await ApiErrorHelper.EnsureSuccessOrThrowAsync(response, "No se pudo obtener el perfil del usuario.");
+
+            var user = await response.Content.ReadFromJsonAsync<UserReadDto>()
+                ?? throw new Exception("No se pudo leer el perfil del usuario.");
+
+            _sesion.UpdateUser(user);
+            return user;
+        }
+
+        // PATCH: api/users/theme
+        public async Task UpdateThemeAsync(string? theme)
+        {
+            AttachToken();
+
+            var dto = new UserThemeDto { Theme = theme };
+            var response = await _http.PatchAsJsonAsync("api/users/theme", dto);
+            await ApiErrorHelper.EnsureSuccessOrThrowAsync(response, "No se pudo actualizar el tema.");
+
+            _sesion.UpdateTheme(theme);
+        }
+
+        // Cerrar sesión local
         public void Logout() => _sesion.Cerrar();
     }
 }

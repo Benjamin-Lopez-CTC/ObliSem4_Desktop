@@ -1,4 +1,4 @@
-﻿using ObliSem4Desktop.DTO.Users;
+using ObliSem4Desktop.DTO.Users;
 
 namespace ObliSem4Desktop.Service
 {
@@ -8,6 +8,9 @@ namespace ObliSem4Desktop.Service
         public DateTime? ExpiresAt { get; private set; }
         public UserReadDto? Usuario { get; private set; }
 
+        // Evento para notificar cambios de sesión o tema a la UI
+        public event Action? OnChange;
+
         public bool EstaLogueado =>
             !string.IsNullOrEmpty(Token) && ExpiresAt > DateTime.UtcNow;
 
@@ -16,6 +19,22 @@ namespace ObliSem4Desktop.Service
             Token = auth.Token;
             ExpiresAt = auth.ExpiresAt;
             Usuario = auth.User;
+            OnChange?.Invoke();
+        }
+
+        public void UpdateTheme(string? theme)
+        {
+            if (Usuario != null)
+            {
+                Usuario.Theme = theme;
+                OnChange?.Invoke();
+            }
+        }
+
+        public void UpdateUser(UserReadDto user)
+        {
+            Usuario = user;
+            OnChange?.Invoke();
         }
 
         public void Cerrar()
@@ -23,6 +42,7 @@ namespace ObliSem4Desktop.Service
             Token = null;
             ExpiresAt = null;
             Usuario = null;
+            OnChange?.Invoke();
         }
     }
 }

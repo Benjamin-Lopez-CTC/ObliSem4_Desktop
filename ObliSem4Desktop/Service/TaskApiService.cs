@@ -1,4 +1,5 @@
-﻿using ObliSem4Desktop.DTO.Filters;
+using ObliSem4Desktop.DTO;
+using ObliSem4Desktop.DTO.Filters;
 using ObliSem4Desktop.DTO.Tasks;
 using System.Net.Http.Headers;
 using System.Net;
@@ -100,10 +101,34 @@ namespace ObliSem4Desktop.Service
             string queryString = string.Join("&", parametros);
 
             var response = await _http.GetAsync($"api/tasks?{queryString}");
+            await ApiErrorHelper.EnsureSuccessOrThrowAsync(response, "No se pudieron cargar las tareas.");
 
-            var resultado = await _http.GetFromJsonAsync<PagedResult<TaskReadDto>>($"api/tasks?{queryString}");
+            var resultado = await response.Content.ReadFromJsonAsync<PagedResult<TaskReadDto>>();
 
             return resultado ?? new PagedResult<TaskReadDto>();
+        }
+
+        // GET: api/dashboard
+        // Obtiene las tareas agrupadas (vencidas, hoy, próximas) y estadísticas generales
+        public async Task<DashboardDto> GetDashboardAsync()
+        {
+            PonerToken();
+
+            var response = await _http.GetAsync("api/dashboard");
+            await ApiErrorHelper.EnsureSuccessOrThrowAsync(response, "No se pudo cargar el panel.");
+
+            var dashboard = await response.Content.ReadFromJsonAsync<DashboardDto>();
+            return dashboard ?? new DashboardDto();
+        }
+
+        // PATCH: api/tasks/{id}/complete
+        // Marca una tarea sin zona geográfica como completada
+        public async Task CompleteTaskAsync(int taskId)
+        {
+            PonerToken();
+
+            var response = await _http.PatchAsync($"api/tasks/{taskId}/complete", null);
+            await ApiErrorHelper.EnsureSuccessOrThrowAsync(response, "No se pudo completar la tarea.");
         }
     }
 }

@@ -11,6 +11,7 @@ builder.Services.AddRazorComponents()
 var apiUrl = new Uri("https://localhost:7287/");
 
 builder.Services.AddScoped<SesionService>();
+builder.Services.AddScoped<ToastService>();
 builder.Services.AddHttpClient<TaskApiService>(client => client.BaseAddress = apiUrl);
 builder.Services.AddHttpClient<ProjectApiService>(client => client.BaseAddress = apiUrl);
 builder.Services.AddHttpClient<SubtaskApiService>(client => client.BaseAddress = apiUrl);

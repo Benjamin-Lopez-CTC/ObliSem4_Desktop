@@ -1,14 +1,15 @@
-﻿@page "/register"
+@page "/register"
 @layout AuthLayout
 @rendermode InteractiveServer
 
+@using System.ComponentModel.DataAnnotations
 @using ObliSem4Desktop.DTO.Users
 @using ObliSem4Desktop.Service
 
 @inject UserApiService UserService
 @inject NavigationManager Navigation
 
-<PageTitle>Crear cuenta</PageTitle>
+<PageTitle>Crear cuenta — Memorias</PageTitle>
 
 <section class="swiss-card auth-card" aria-labelledby="register-heading">
     <header class="auth-header">
@@ -42,15 +43,73 @@
 
             <div class="auth-field">
                 <label class="auth-label" for="register-password">Contraseña</label>
-                <InputText id="register-password"
-                           type="password"
-                           class="swiss-input auth-input"
-                           placeholder="Mínimo 8 caracteres"
-                           autocomplete="new-password"
-                           maxlength="50"
-                           @bind-Value="usuario.Password" />
+                <div class="password-wrapper">
+                    <InputText id="register-password"
+                               type="@(showPassword ? "text" : "password")"
+                               class="swiss-input auth-input auth-input-password"
+                               placeholder="Mínimo 8 caracteres"
+                               autocomplete="new-password"
+                               maxlength="50"
+                               @bind-Value="usuario.Password" />
+                    <button type="button"
+                            class="password-toggle"
+                            @onclick="() => showPassword = !showPassword"
+                            title="@(showPassword ? "Ocultar contraseña" : "Ver contraseña")"
+                            aria-label="@(showPassword ? "Ocultar contraseña" : "Ver contraseña")">
+                        @if (showPassword)
+                        {
+                            <svg class="password-toggle-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
+                                <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+                                <line x1="1" y1="1" x2="23" y2="23" />
+                            </svg>
+                        }
+                        else
+                        {
+                            <svg class="password-toggle-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                                <circle cx="12" cy="12" r="3" />
+                            </svg>
+                        }
+                    </button>
+                </div>
                 <p class="auth-hint">8–50 caracteres, letras y números</p>
                 <ValidationMessage For="@(() => usuario.Password)" />
+            </div>
+
+            <div class="auth-field">
+                <label class="auth-label" for="register-confirm-password">Confirmar contraseña</label>
+                <div class="password-wrapper">
+                    <InputText id="register-confirm-password"
+                               type="@(showConfirmPassword ? "text" : "password")"
+                               class="swiss-input auth-input auth-input-password"
+                               placeholder="Repetí tu contraseña"
+                               autocomplete="new-password"
+                               maxlength="50"
+                               @bind-Value="usuario.ConfirmPassword" />
+                    <button type="button"
+                            class="password-toggle"
+                            @onclick="() => showConfirmPassword = !showConfirmPassword"
+                            title="@(showConfirmPassword ? "Ocultar confirmación" : "Ver confirmación")"
+                            aria-label="@(showConfirmPassword ? "Ocultar confirmación" : "Ver confirmación")">
+                        @if (showConfirmPassword)
+                        {
+                            <svg class="password-toggle-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
+                                <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+                                <line x1="1" y1="1" x2="23" y2="23" />
+                            </svg>
+                        }
+                        else
+                        {
+                            <svg class="password-toggle-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                                <circle cx="12" cy="12" r="3" />
+                            </svg>
+                        }
+                    </button>
+                </div>
+                <ValidationMessage For="@(() => usuario.ConfirmPassword)" />
             </div>
         </div>
 
@@ -66,9 +125,12 @@
 </section>
 
 @code {
-    private UserRegisterDto usuario = new();
+    // Modelo local de formulario: la confirmación de contraseña solo se valida en el cliente
+    private RegisterFormModel usuario = new();
 
     private string? mensaje;
+    private bool showPassword;
+    private bool showConfirmPassword;
 
     private async Task Registrar()
     {
@@ -76,7 +138,13 @@
 
         try
         {
-            await UserService.RegisterAsync(usuario);
+            var dto = new UserRegisterDto
+            {
+                Email = usuario.Email,
+                Password = usuario.Password
+            };
+
+            await UserService.RegisterAsync(dto);
 
             Navigation.NavigateTo("/");
         }
@@ -95,5 +163,24 @@
         {
             mensaje = "Error al crear la cuenta.";
         }
+    }
+
+    private sealed class RegisterFormModel
+    {
+        [Required(ErrorMessage = "El email es obligatorio.")]
+        [EmailAddress(ErrorMessage = "El email no es válido.")]
+        [StringLength(255, ErrorMessage = "El email no puede superar los 255 caracteres.")]
+        public string Email { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "La contraseña es obligatoria.")]
+        [StringLength(50, MinimumLength = 8,
+            ErrorMessage = "La contraseña debe tener entre 8 y 50 caracteres.")]
+        [RegularExpression(@"^(?=.*[A-Za-z])(?=.*\d).+$",
+            ErrorMessage = "La contraseña debe incluir letras y números.")]
+        public string Password { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Debés confirmar tu contraseña.")]
+        [Compare(nameof(Password), ErrorMessage = "Las contraseñas no coinciden.")]
+        public string ConfirmPassword { get; set; } = string.Empty;
     }
 }

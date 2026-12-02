@@ -1,23 +1,511 @@
-﻿@inherits LayoutComponentBase
+@inherits LayoutComponentBase
+@implements IDisposable
 
-<div class="page">
-    <div class="sidebar">
-        <NavMenu />
+@using System.Net
+@using ObliSem4Desktop.DTO.Projects
+@using ObliSem4Desktop.Service
+
+@inject SesionService Sesion
+@inject UserApiService UserService
+@inject ProjectApiService ProjectService
+@inject ToastService Toast
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+
+<!-- Aviso solo escritorio en viewports angostos/móviles -->
+<div class="flex md:hidden min-h-screen w-full items-center justify-center bg-canvas px-6 py-10 text-ink">
+    <div class="swiss-card w-full max-w-sm p-6 text-center space-y-4">
+        <div class="flex items-center justify-center gap-2">
+            <img src="images/memoriasLogo256.png" alt="Logo de Memorias" class="h-7 w-7 rounded-[6px] object-contain" />
+            <span class="text-base font-semibold tracking-tight">Memorias</span>
+        </div>
+        <h1 class="text-base font-semibold tracking-tight">Disponible solo en escritorio</h1>
+        <p class="text-xs text-subtext leading-relaxed">
+            La versión web de Memorias está diseñada para navegadores de escritorio.
+            Para usarla desde tu teléfono, abrí la aplicación móvil.
+        </p>
     </div>
+</div>
 
-    <main>
-        <div class="top-row px-4">
-            <a href="https://learn.microsoft.com/aspnet/core/" target="_blank">About</a>
+<!-- Contenedor principal de escritorio -->
+<div class="hidden md:flex min-h-screen w-full bg-canvas text-ink">
+    <!-- Barra lateral izquierda colapsable -->
+    <aside class="@(isSidebarCollapsed ? "w-16" : "w-64") shrink-0 flex flex-col justify-between border-r border-hairline bg-surface p-3 transition-all duration-150">
+        <div class="space-y-5 min-w-0">
+            <!-- Marca y botón para colapsar -->
+            <div class="flex items-center @(isSidebarCollapsed ? "justify-center" : "justify-between px-1.5")">
+                @if (!isSidebarCollapsed)
+                {
+                    <a href="/" class="flex items-center gap-2.5 min-w-0 no-underline text-ink">
+                        <img src="images/memoriasLogo256.png" alt="Logo de Memorias" class="h-8 w-8 shrink-0 rounded-[6px] object-contain" />
+                        <span class="text-base font-semibold tracking-tight truncate">Memorias</span>
+                    </a>
+                }
+                <button type="button"
+                        @onclick="ToggleSidebar"
+                        title="@(isSidebarCollapsed ? "Expandir barra lateral" : "Colapsar barra lateral")"
+                        aria-label="@(isSidebarCollapsed ? "Expandir barra lateral" : "Colapsar barra lateral")"
+                        class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-transparent text-subtext hover:border-hairline hover:bg-elevated hover:text-ink transition-colors cursor-pointer">
+                    @if (isSidebarCollapsed)
+                    {
+                        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M9 18l6-6-6-6" />
+                        </svg>
+                    }
+                    else
+                    {
+                        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M15 18l-6-6 6-6" />
+                        </svg>
+                    }
+                </button>
+            </div>
+
+            <!-- Buscador rápido (visible cuando está expandida) -->
+            @if (!isSidebarCollapsed)
+            {
+                <form @onsubmit="HandleQuickSearch" @onsubmit:preventDefault class="px-0.5">
+                    <div class="relative">
+                        <svg class="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-text" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <circle cx="11" cy="11" r="8" />
+                            <path d="m21 21-4.3-4.3" />
+                        </svg>
+                        <input type="search"
+                               @bind="searchQuery"
+                               @bind:event="oninput"
+                               placeholder="Buscar..."
+                               aria-label="Buscar tareas"
+                               class="swiss-input w-full py-1.5 pl-8 pr-2.5 text-xs" />
+                    </div>
+                </form>
+            }
+
+            <!-- Navegación principal -->
+            <nav class="space-y-0.5" aria-label="Navegación principal">
+                <NavLink href="/" Match="NavLinkMatch.All"
+                         class="@GetNavLinkClass("/")"
+                         title="Panel">
+                    <span class="flex items-center gap-2.5 min-w-0">
+                        <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                            <rect x="3" y="3" width="7" height="9" rx="1" />
+                            <rect x="14" y="3" width="7" height="5" rx="1" />
+                            <rect x="14" y="12" width="7" height="9" rx="1" />
+                            <rect x="3" y="16" width="7" height="5" rx="1" />
+                        </svg>
+                        @if (!isSidebarCollapsed)
+                        {
+                            <span class="truncate">Panel</span>
+                        }
+                    </span>
+                </NavLink>
+
+                <NavLink href="/tasks"
+                         class="@GetNavLinkClass("/tasks")"
+                         title="Todas las tareas">
+                    <span class="flex items-center gap-2.5 min-w-0">
+                        <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M9 11l3 3L22 4" />
+                            <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+                        </svg>
+                        @if (!isSidebarCollapsed)
+                        {
+                            <span class="truncate">Todas las tareas</span>
+                        }
+                    </span>
+                </NavLink>
+
+                <NavLink href="/projects"
+                         class="@GetNavLinkClass("/projects")"
+                         title="Proyectos">
+                    <span class="flex items-center gap-2.5 min-w-0">
+                        <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
+                        </svg>
+                        @if (!isSidebarCollapsed)
+                        {
+                            <span class="truncate">Proyectos</span>
+                        }
+                    </span>
+                    @if (!isSidebarCollapsed && sidebarProjects.Count > 0)
+                    {
+                        <span class="font-mono text-[10px] text-subtext">@sidebarProjects.Count</span>
+                    }
+                </NavLink>
+
+                <NavLink href="/trash"
+                         class="@GetNavLinkClass("/trash")"
+                         title="Papelera">
+                    <span class="flex items-center gap-2.5 min-w-0">
+                        <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M3 6h18" />
+                            <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
+                            <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+                        </svg>
+                        @if (!isSidebarCollapsed)
+                        {
+                            <span class="truncate">Papelera</span>
+                        }
+                    </span>
+                </NavLink>
+
+                @if (string.Equals(Sesion.Usuario?.Role, "Admin", StringComparison.Ordinal))
+                {
+                    <NavLink href="/admin"
+                             class="@GetNavLinkClass("/admin")"
+                             title="Administración">
+                        <span class="flex items-center gap-2.5 min-w-0">
+                            <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                            </svg>
+                            @if (!isSidebarCollapsed)
+                            {
+                                <span class="truncate">Administración</span>
+                            }
+                        </span>
+                    </NavLink>
+                }
+            </nav>
+
+            <!-- Lista de proyectos del usuario -->
+            @if (!isSidebarCollapsed)
+            {
+                <div class="pt-1">
+                    <p class="px-2.5 text-[11px] font-medium uppercase tracking-wider text-subtext mb-2">
+                        Proyectos
+                    </p>
+                    @if (sidebarProjects.Count == 0)
+                    {
+                        <p class="px-2.5 font-mono text-[11px] text-muted-text">Sin proyectos</p>
+                    }
+                    else
+                    {
+                        <ul class="space-y-0.5 text-[13px] list-none p-0 m-0">
+                            @foreach (var project in sidebarProjects)
+                            {
+                                <li>
+                                    <a href="@($"/projects")"
+                                       class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md text-subtext hover:text-ink hover:bg-elevated/70 transition-colors no-underline">
+                                        <span class="flex items-center gap-2 min-w-0">
+                                            <span class="h-2 w-2 shrink-0 rounded-full @GetAccentDotClass(project.AccentColor)"></span>
+                                            <span class="truncate">@project.Name</span>
+                                        </span>
+                                        <span class="font-mono text-[10px] text-subtext shrink-0">
+                                            @project.CompleteTasks/@project.TasksCount
+                                        </span>
+                                    </a>
+                                </li>
+                            }
+                        </ul>
+                    }
+                </div>
+            }
         </div>
 
-        <article class="content px-4">
-            @Body
-        </article>
+        <!-- Zona inferior izquierda: pestaña "Usuario" con flecha lateral y menú desplegable -->
+        <div class="relative pt-3 border-t border-hairline">
+            @if (isUserMenuOpen)
+            {
+                <!-- Fondo transparente para cerrar el menú al hacer clic afuera -->
+                <div class="fixed inset-0 z-30" @onclick="CloseUserMenu"></div>
+
+                <!-- Menú flotante de usuario -->
+                <div class="swiss-card absolute bottom-0 left-full ml-5 z-40 w-72 p-4 space-y-4"
+                     role="menu"
+                     aria-label="Menú de usuario">
+                    <div class="flex items-start justify-between gap-2 pb-3 border-b border-hairline">
+                        <div class="min-w-0">
+                            <p class="text-[13px] font-medium text-ink truncate" title="@Sesion.Usuario?.Email">
+                                @(Sesion.Usuario?.Email ?? "Sin sesión")
+                            </p>
+                            <p class="font-mono text-[11px] text-subtext mt-0.5">
+                                Rol: @(Sesion.Usuario?.Role ?? "User")
+                            </p>
+                        </div>
+                        @if (Sesion.Usuario != null)
+                        {
+                            <span class="shrink-0 font-mono text-[11px] px-1.5 py-0.5 rounded border border-hairline bg-elevated text-subtext">
+                                #@Sesion.Usuario.Id
+                            </span>
+                        }
+                    </div>
+
+                    <!-- Selector de tema (Sistema | Claro | Oscuro) -->
+                    <div class="space-y-2">
+                        <p class="text-xs font-medium text-subtext">Tema</p>
+                        <div class="grid grid-cols-3 gap-1 rounded-md border border-hairline bg-elevated p-1 text-xs font-medium">
+                            <button type="button"
+                                    disabled="@isUpdatingTheme"
+                                    @onclick="() => SelectThemeAsync(null)"
+                                    class="@GetThemeButtonClass(null)">
+                                Sistema
+                            </button>
+                            <button type="button"
+                                    disabled="@isUpdatingTheme"
+                                    @onclick='() => SelectThemeAsync("light")'
+                                    class='@GetThemeButtonClass("light")'>
+                                Claro
+                            </button>
+                            <button type="button"
+                                    disabled="@isUpdatingTheme"
+                                    @onclick='() => SelectThemeAsync("dark")'
+                                    class='@GetThemeButtonClass("dark")'>
+                                Oscuro
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Cerrar sesión -->
+                    <div class="pt-2 border-t border-hairline">
+                        <button type="button"
+                                @onclick="HandleLogout"
+                                class="w-full flex items-center justify-between px-2.5 py-2 rounded-md text-xs font-medium text-danger hover:bg-danger-soft transition-colors cursor-pointer">
+                            <span>Cerrar sesión</span>
+                            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                                <polyline points="16 17 21 12 16 7" />
+                                <line x1="21" y1="12" x2="9" y2="12" />
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+            }
+
+            <button type="button"
+                    @onclick="ToggleUserMenu"
+                    aria-expanded="@isUserMenuOpen"
+                    aria-haspopup="menu"
+                    title="Usuario"
+                    class="w-full flex items-center @(isSidebarCollapsed ? "justify-center px-2" : "justify-between px-2.5") py-2 rounded-md border @(isUserMenuOpen ? "border-hairline-strong bg-elevated text-ink" : "border-hairline bg-surface text-subtext hover:border-hairline-strong hover:bg-elevated/60 hover:text-ink") text-[13px] font-medium transition-colors cursor-pointer">
+                <span class="flex items-center gap-2 min-w-0">
+                    <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
+                        <circle cx="12" cy="7" r="4" />
+                    </svg>
+                    @if (!isSidebarCollapsed)
+                    {
+                        <span class="truncate">Usuario</span>
+                    }
+                </span>
+                @if (!isSidebarCollapsed)
+                {
+                    <svg class="h-3.5 w-3.5 shrink-0 transition-transform @(isUserMenuOpen ? "rotate-180" : "")" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M9 18l6-6-6-6" />
+                    </svg>
+                }
+            </button>
+        </div>
+    </aside>
+
+    <!-- Área de contenido principal -->
+    <main class="flex-1 min-w-0 w-full overflow-x-hidden">
+        @Body
     </main>
 </div>
 
+<!-- Contenedor de notificaciones toast -->
+@if (Toast.Messages.Count > 0)
+{
+    <div class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm" aria-live="polite">
+        @foreach (var item in Toast.Messages)
+        {
+            <div class="swiss-card flex items-start justify-between gap-3 px-3.5 py-2.5 text-xs @(item.Kind == ToastKind.Error ? "bg-danger-soft border-danger-border text-danger" : "bg-surface border-hairline text-ink")">
+                <span class="leading-relaxed">@item.Text</span>
+                <button type="button"
+                        @onclick="() => Toast.Dismiss(item.Id)"
+                        aria-label="Cerrar notificación"
+                        class="text-subtext hover:text-ink cursor-pointer">
+                    ✕
+                </button>
+            </div>
+        }
+    </div>
+}
+
 <div id="blazor-error-ui" data-nosnippet>
-    An unhandled error has occurred.
-    <a href="." class="reload">Reload</a>
+    Ocurrió un error inesperado.
+    <a href="." class="reload underline">Recargar</a>
     <span class="dismiss">🗙</span>
 </div>
+
+@code {
+    private bool isSidebarCollapsed;
+    private bool isUserMenuOpen;
+    private bool isUpdatingTheme;
+    private string searchQuery = string.Empty;
+    private List<ProjectReadDTO> sidebarProjects = new();
+    private bool hasAppliedInitialTheme;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Sesion.OnChange += HandleStateChanged;
+        Toast.OnChange += HandleStateChanged;
+        Navigation.LocationChanged += HandleLocationChanged;
+
+        if (!Sesion.EstaLogueado)
+        {
+            Navigation.NavigateTo("/login", replace: true);
+            return;
+        }
+
+        await LoadSidebarProjectsAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && Sesion.EstaLogueado && !hasAppliedInitialTheme)
+        {
+            hasAppliedInitialTheme = true;
+            await ApplyThemeToDocumentAsync(Sesion.Usuario?.Theme);
+        }
+    }
+
+    private async Task LoadSidebarProjectsAsync()
+    {
+        try
+        {
+            sidebarProjects = await ProjectService.GetAllAsync(isDeleted: false);
+        }
+        catch (ApiException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            UserService.Logout();
+            Navigation.NavigateTo("/login", replace: true);
+        }
+        catch
+        {
+            // Mantener lista vacía si falla la carga lateral
+        }
+    }
+
+    private void ToggleSidebar()
+    {
+        isSidebarCollapsed = !isSidebarCollapsed;
+        if (isSidebarCollapsed)
+        {
+            isUserMenuOpen = false;
+        }
+    }
+
+    private void ToggleUserMenu() => isUserMenuOpen = !isUserMenuOpen;
+
+    private void CloseUserMenu() => isUserMenuOpen = false;
+
+    private void HandleQuickSearch()
+    {
+        var query = searchQuery.Trim();
+        if (string.IsNullOrEmpty(query))
+        {
+            Navigation.NavigateTo("/tasks");
+        }
+        else
+        {
+            Navigation.NavigateTo($"/tasks?q={Uri.EscapeDataString(query)}");
+        }
+    }
+
+    private async Task SelectThemeAsync(string? theme)
+    {
+        if (isUpdatingTheme)
+        {
+            return;
+        }
+
+        isUpdatingTheme = true;
+        try
+        {
+            await ApplyThemeToDocumentAsync(theme);
+            await UserService.UpdateThemeAsync(theme);
+            Toast.ShowSuccess("Tema actualizado.");
+        }
+        catch (ApiException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            UserService.Logout();
+            Navigation.NavigateTo("/login", replace: true);
+        }
+        catch (ApiException ex)
+        {
+            Toast.ShowError(ex.Message);
+        }
+        catch
+        {
+            Toast.ShowError("No se pudo guardar la preferencia de tema.");
+        }
+        finally
+        {
+            isUpdatingTheme = false;
+        }
+    }
+
+    private async Task ApplyThemeToDocumentAsync(string? theme)
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("memoriasTheme.apply", theme);
+        }
+        catch
+        {
+            // Ignorar errores de JS interop durante desconexión
+        }
+    }
+
+    private void HandleLogout()
+    {
+        isUserMenuOpen = false;
+        UserService.Logout();
+        Navigation.NavigateTo("/login", replace: true);
+    }
+
+    private string GetNavLinkClass(string route)
+    {
+        var currentPath = "/" + Navigation.ToBaseRelativePath(Navigation.Uri).Split('?')[0].Trim('/');
+        if (currentPath == "//")
+        {
+            currentPath = "/";
+        }
+
+        var isActive = string.Equals(currentPath, route, StringComparison.OrdinalIgnoreCase);
+        var layoutClasses = isSidebarCollapsed
+            ? "justify-center px-2"
+            : "justify-between px-2.5";
+
+        return isActive
+            ? $"w-full flex items-center {layoutClasses} py-1.5 rounded-md text-[13px] font-medium bg-elevated text-ink border border-hairline no-underline transition-colors"
+            : $"w-full flex items-center {layoutClasses} py-1.5 rounded-md text-[13px] text-subtext hover:text-ink hover:bg-elevated/60 border border-transparent no-underline transition-colors";
+    }
+
+    private string GetThemeButtonClass(string? option)
+    {
+        var current = Sesion.Usuario?.Theme;
+        var isActive = string.Equals(current, option, StringComparison.OrdinalIgnoreCase)
+            || (current is null && option is null);
+
+        return isActive
+            ? "py-1.5 px-2 rounded text-center bg-surface text-ink border border-hairline cursor-pointer transition-colors"
+            : "py-1.5 px-2 rounded text-center text-subtext hover:text-ink border border-transparent cursor-pointer transition-colors";
+    }
+
+    private static string GetAccentDotClass(string? color) => color switch
+    {
+        "red" => "accent-dot-red",
+        "orange" => "accent-dot-orange",
+        "yellow" => "accent-dot-yellow",
+        "green" => "accent-dot-green",
+        "blue" => "accent-dot-blue",
+        "purple" => "accent-dot-purple",
+        _ => "accent-dot-neutral"
+    };
+
+    private void HandleStateChanged() => InvokeAsync(StateHasChanged);
+
+    private void HandleLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        isUserMenuOpen = false;
+        InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose()
+    {
+        Sesion.OnChange -= HandleStateChanged;
+        Toast.OnChange -= HandleStateChanged;
+        Navigation.LocationChanged -= HandleLocationChanged;
+    }
+}
