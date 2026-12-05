@@ -1,0 +1,47 @@
+@* Selector reutilizable de color de acento: sin color (círculo tachado) + 6 colores permitidos *@
+
+<div class="flex items-center gap-2 flex-wrap" role="radiogroup" aria-label="Color de acento">
+    <!-- Opción sin color (null) con ícono tachado -->
+    <button type="button"
+            role="radio"
+            aria-checked="@(Value is null)"
+            title="Sin color"
+            aria-label="Sin color"
+            @onclick="() => SelectAsync(null)"
+            class="h-6 w-6 rounded-full border border-hairline-strong bg-surface text-subtext flex items-center justify-center transition-transform cursor-pointer @(Value is null ? "scale-110 ring-2 ring-offset-2 ring-ink ring-offset-surface text-ink" : "hover:scale-105 hover:text-ink")">
+        <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="9" />
+            <line x1="5.6" y1="18.4" x2="18.4" y2="5.6" />
+        </svg>
+    </button>
+
+    @foreach (var color in AllowedColors)
+    {
+        var isSelected = string.Equals(Value, color.Key, StringComparison.OrdinalIgnoreCase);
+        <button type="button"
+                role="radio"
+                aria-checked="@isSelected"
+                title="@color.Label"
+                aria-label="@color.Label"
+                @onclick="() => SelectAsync(color.Key)"
+                class="h-5 w-5 rounded-full transition-transform cursor-pointer @color.DotClass @(isSelected ? "scale-115 ring-2 ring-offset-2 ring-ink ring-offset-surface" : "opacity-85 hover:opacity-100 hover:scale-110")">
+        </button>
+    }
+</div>
+
+@code {
+    [Parameter] public string? Value { get; set; }
+    [Parameter] public EventCallback<string?> ValueChanged { get; set; }
+
+    private static readonly (string Key, string Label, string DotClass)[] AllowedColors =
+    [
+        ("red", "Rojo", "accent-dot-red"),
+        ("orange", "Naranja", "accent-dot-orange"),
+        ("yellow", "Amarillo", "accent-dot-yellow"),
+        ("green", "Verde", "accent-dot-green"),
+        ("blue", "Azul", "accent-dot-blue"),
+        ("purple", "Violeta", "accent-dot-purple")
+    ];
+
+    private Task SelectAsync(string? color) => ValueChanged.InvokeAsync(color);
+}

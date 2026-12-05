@@ -28,6 +28,8 @@
     --danger-soft: rgba(225, 29, 72, 0.10);
     --danger-border: rgba(244, 63, 94, 0.28);
     --shadow-card: 0 1px 2px 0 rgba(0, 0, 0, 0.03);
+    --bg-scrim: rgba(9, 9, 11, 0.45);
+    --bg-scrim-strong: rgba(9, 9, 11, 0.78);
 
     /* Acentos (design/tokens.json) */
     --accent-red: #F43F5E;
@@ -81,6 +83,8 @@
     --danger-soft: rgba(244, 63, 94, 0.14);
     --danger-border: rgba(244, 63, 94, 0.28);
     --shadow-card: 0 1px 2px 0 rgba(0, 0, 0, 0.35);
+    --bg-scrim: rgba(0, 0, 0, 0.72);
+    --bg-scrim-strong: rgba(0, 0, 0, 0.88);
 
     --accent-red-text: #FB7185;
     --accent-orange-text: #FB923C;
@@ -108,6 +112,8 @@
     --color-danger: var(--danger);
     --color-danger-soft: var(--danger-soft);
     --color-danger-border: var(--danger-border);
+    --color-scrim: var(--bg-scrim);
+    --color-scrim-strong: var(--bg-scrim-strong);
 }
 
 html, body {
@@ -224,6 +230,40 @@ html, body {
     box-shadow: none;
 }
 
+.swiss-btn-danger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    background-color: var(--danger-soft);
+    color: var(--danger);
+    border: 1px solid var(--danger-border);
+    border-radius: var(--radius-control);
+    font-family: var(--font-sans);
+    font-size: 0.875rem;
+    font-weight: 500;
+    line-height: 1.25rem;
+    padding: 0.5rem 0.875rem;
+    cursor: pointer;
+    box-shadow: var(--shadow-card);
+    transition: opacity 120ms ease, transform 120ms ease;
+}
+
+.swiss-btn-danger:hover:not(:disabled) {
+    opacity: 0.85;
+}
+
+.swiss-btn-danger:active:not(:disabled) {
+    transform: scale(0.98);
+}
+
+.swiss-btn-danger:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+    transform: none;
+    box-shadow: none;
+}
+
 .swiss-alert-danger {
     background-color: var(--danger-soft);
     border: 1px solid var(--danger-border);
@@ -232,6 +272,38 @@ html, body {
     font-size: 0.8125rem;
     line-height: 1.4;
     padding: 0.625rem 0.75rem;
+}
+
+/* Animaciones sutiles de entrada para modales y popups */
+@keyframes swissBackdropIn {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+@keyframes swissModalIn {
+    from {
+        opacity: 0;
+        transform: translateY(6px) scale(0.98);
+    }
+    to {
+        opacity: 1;
+        transform: none;
+    }
+}
+
+.swiss-backdrop-enter {
+    animation: swissBackdropIn 150ms ease-out backwards;
+}
+
+.swiss-modal-enter {
+    animation: swissModalIn 160ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .swiss-backdrop-enter,
+    .swiss-modal-enter {
+        animation: none;
+    }
 }
 
 /* Clases semánticas de acento (evita hex/RGB crudos en componentes) */

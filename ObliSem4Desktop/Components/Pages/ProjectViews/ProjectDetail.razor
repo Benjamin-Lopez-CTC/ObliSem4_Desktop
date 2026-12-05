@@ -1,0 +1,427 @@
+@page "/projects/{Id:int}"
+@rendermode InteractiveServer
+
+@using System.Globalization
+@using System.Net
+@using ObliSem4Desktop.DTO.Filters
+@using ObliSem4Desktop.DTO.Projects
+@using ObliSem4Desktop.DTO.Tasks
+@using ObliSem4Desktop.Service
+
+@inject SesionService Sesion
+@inject ProjectApiService ProjectService
+@inject TaskApiService TaskService
+@inject SubtaskApiService SubtaskService
+@inject UserApiService UserService
+@inject ToastService Toast
+@inject NavigationManager Navigation
+
+<PageTitle>@(project?.Name ?? "Proyecto") — Memorias</PageTitle>
+
+<div class="w-full max-w-[1800px] mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-5">
+    <!-- Navegación de regreso -->
+    <div>
+        <a href="/projects"
+           class="inline-flex items-center gap-1.5 font-mono text-xs text-subtext hover:text-ink transition-colors no-underline">
+            <span>←</span>
+            <span>Volver a Proyectos</span>
+        </a>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(errorMessage))
+    {
+        <div class="swiss-alert-danger flex items-center justify-between gap-3" role="alert">
+            <span>@errorMessage</span>
+            <button type="button" @onclick="LoadAllAsync" class="font-mono text-[11px] underline cursor-pointer">
+                Reintentar
+            </button>
+        </div>
+    }
+
+    @if (isLoading && project == null)
+    {
+        <div class="swiss-card p-6 h-40 animate-pulse bg-elevated/40"></div>
+    }
+    else if (project != null)
+    {
+        <!-- Tarjeta de encabezado y controles del proyecto -->
+        <section class="swiss-card p-5 space-y-4">
+            <div class="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4">
+                <div class="space-y-1.5 min-w-0">
+                    <div class="flex items-center gap-2.5 flex-wrap">
+                        <span class="h-2.5 w-2.5 shrink-0 rounded-full @GetAccentDotClass(project.AccentColor)"></span>
+                        <h1 class="text-xl font-semibold tracking-tight text-ink">@project.Name</h1>
+                        <span class="font-mono text-[11px] px-2 py-0.5 rounded @GetStatusPillClass(project.Status)">
+                            @project.Status
+                        </span>
+                    </div>
+
+                    @if (!string.IsNullOrWhiteSpace(project.Description))
+                    {
+                        <p class="text-sm text-subtext leading-relaxed max-w-3xl">@project.Description</p>
+                    }
+
+                    <p class="font-mono text-[11px] text-subtext">
+                        @FormatDateRange(project.StartDate, project.EndDate) · Creado el @project.CreatedAt.ToLocalTime().ToString("d MMM yyyy", SpanishCulture)
+                    </p>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2 shrink-0">
+                    <button type="button"
+                            @onclick="() => isCreateTaskOpen = true"
+                            class="swiss-btn-primary text-xs px-3.5 py-1.5">
+                        + Nueva tarea
+                    </button>
+
+                    <button type="button"
+                            @onclick="() => isDeleteConfirmOpen = true"
+                            class="swiss-btn-danger">
+                        Mover a papelera
+                    </button>
+                </div>
+            </div>
+
+            <!-- Controles permitidos por inmutabilidad: Estado y Color -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 pt-3 border-t border-hairline">
+                <div class="space-y-1.5">
+                    <label for="detail-status" class="block text-[11px] font-medium uppercase tracking-wider text-subtext">
+                        Estado del proyecto
+                    </label>
+                    <select id="detail-status"
+                            value="@project.Status"
+                            disabled="@isUpdatingProject"
+                            @onchange="HandleStatusChangeAsync"
+                            class="swiss-input w-full max-w-xs px-3 py-1.5 text-xs">
+                        <option value="Pendiente">Pendiente</option>
+                        <option value="En progreso">En progreso</option>
+                        <option value="Completado">Completado</option>
+                        <option value="Archivado">Archivado</option>
+                    </select>
+                </div>
+
+                <div class="space-y-1.5">
+                    <span class="block text-[11px] font-medium uppercase tracking-wider text-subtext">
+                        Color de acento
+                    </span>
+                    <AccentColorPicker Value="@project.AccentColor"
+                                       ValueChanged="HandleColorChangeAsync" />
+                </div>
+            </div>
+
+            <!-- Barra de progreso general del proyecto -->
+            <div class="pt-3 border-t border-hairline space-y-1.5">
+                <div class="flex items-center justify-between font-mono text-xs text-subtext">
+                    <span>Progreso: @project.CompleteTasks / @project.TasksCount tareas completadas</span>
+                    <span class="text-ink font-semibold">@project.ProgressPercent%</span>
+                </div>
+                <div class="h-1.5 w-full rounded-full bg-elevated overflow-hidden">
+                    <div class="h-full rounded-full transition-all duration-200 @GetAccentDotClass(project.AccentColor)"
+                         style="@($"width: {project.ProgressPercent}%;")"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Tareas del proyecto -->
+        <section class="space-y-3" aria-label="Tareas del proyecto">
+            <div class="flex items-center justify-between px-1">
+                <div class="flex items-center gap-2">
+                    <h2 class="text-xs font-semibold uppercase tracking-wider text-ink">Tareas del proyecto</h2>
+                    <span class="font-mono text-[11px] text-subtext px-1.5 py-0.5 rounded bg-elevated border border-hairline">
+                        @pagedTasks.Total
+                    </span>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2">
+                <input type="search"
+                       @bind="searchFilter"
+                       @bind:event="oninput"
+                       @bind:after="ApplySearchAsync"
+                       placeholder="Buscar por título o descripción..."
+                       class="swiss-input w-64 px-3 py-1.5 text-xs" />
+            </div>
+
+            @if (pagedTasks.Items.Count == 0)
+            {
+                <div class="rounded-lg border border-dashed border-hairline-strong p-8 text-center font-mono text-xs text-subtext">
+                    Este proyecto todavía no tiene tareas.
+                </div>
+            }
+            else
+            {
+                <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 items-start">
+                    @foreach (var task in pagedTasks.Items)
+                    {
+                        var isOverdue = task.DueDate.HasValue && task.DueDate.Value.Date < DateTime.UtcNow.Date && !task.CompletedAt.HasValue;
+
+                        <TaskCard TaskItem="@task"
+                                  Project="@project"
+                                  IsOverdue="@isOverdue"
+                                  OnOpenDetail="t => selectedTask = t"
+                                  OnComplete="HandleCompleteTaskAsync"
+                                  OnToggleSubtask="HandleToggleSubtaskAsync" />
+                    }
+                </div>
+
+                @if (pagedTasks.TotalPagina > 1)
+                {
+                    <footer class="swiss-card flex items-center justify-between gap-3 px-4 py-2.5 text-xs">
+                        <span class="font-mono text-[11px] text-subtext">
+                            Página @pagedTasks.Page / @pagedTasks.TotalPagina (@pagedTasks.Total tareas)
+                        </span>
+                        <div class="flex items-center gap-2">
+                            <button type="button"
+                                    disabled="@(currentPage <= 1)"
+                                    @onclick="() => GoToPageAsync(currentPage - 1)"
+                                    class="rounded border border-hairline bg-surface px-2.5 py-1 text-xs text-ink hover:border-hairline-strong disabled:opacity-40 cursor-pointer">
+                                Anterior
+                            </button>
+                            <button type="button"
+                                    disabled="@(currentPage >= pagedTasks.TotalPagina)"
+                                    @onclick="() => GoToPageAsync(currentPage + 1)"
+                                    class="rounded border border-hairline bg-surface px-2.5 py-1 text-xs text-ink hover:border-hairline-strong disabled:opacity-40 cursor-pointer">
+                                Siguiente
+                            </button>
+                        </div>
+                    </footer>
+                }
+            }
+        </section>
+    }
+</div>
+
+<CreateTaskModal IsOpen="@isCreateTaskOpen"
+                 Projects="@allProjects"
+                 DefaultProjectId="@Id"
+                 OnClose="() => isCreateTaskOpen = false"
+                 OnCreated="async _ => await LoadAllAsync()" />
+
+<TaskDetailModal TaskItem="@selectedTask"
+                 Project="@project"
+                 OnClose="() => selectedTask = null"
+                 OnChanged="LoadAllAsync" />
+
+<ConfirmModal IsOpen="@isDeleteConfirmOpen"
+              Title="Mover proyecto a la papelera"
+              Message="@($"¿Querés mover \"{project?.Name}\" a la papelera? Sus tareas seguirán intactas.")"
+              ConfirmText="Mover a papelera"
+              IsDanger="true"
+              IsBusy="@isUpdatingProject"
+              OnConfirm="HandleSoftDeleteAsync"
+              OnCancel="() => isDeleteConfirmOpen = false" />
+
+@code {
+    private static readonly CultureInfo SpanishCulture = CultureInfo.GetCultureInfo("es-ES");
+
+    [Parameter] public int Id { get; set; }
+
+    private ProjectReadDTO? project;
+    private List<ProjectReadDTO> allProjects = new();
+    private PagedResult<TaskReadDto> pagedTasks = new();
+    private int currentPage = 1;
+    private string searchFilter = string.Empty;
+
+    private bool isLoading = true;
+    private bool isUpdatingProject;
+    private string? errorMessage;
+    private bool isCreateTaskOpen;
+    private bool isDeleteConfirmOpen;
+    private TaskReadDto? selectedTask;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!Sesion.EstaLogueado)
+        {
+            Navigation.NavigateTo("/login", replace: true);
+            return;
+        }
+
+        currentPage = 1;
+        await LoadAllAsync();
+    }
+
+    private async Task LoadAllAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            var projectTask = ProjectService.GetByIdAsync(Id);
+            var listTask = ProjectService.GetAllAsync(isDeleted: false);
+            var tasksTask = TaskService.GetAllAsync(
+                projectId: Id, title: null, description: null, priority: null,
+                dueDate: null, completedAt: null, isDeleted: false, accentColor: null,
+                createdAt: null,
+                search: string.IsNullOrWhiteSpace(searchFilter) ? null : searchFilter.Trim(),
+                hasLocation: false, hasAttachment: false, hasSubtasks: false,
+                page: currentPage, pageSize: 12);
+
+            await Task.WhenAll(projectTask, listTask, tasksTask);
+
+            project = projectTask.Result;
+            allProjects = listTask.Result;
+            pagedTasks = tasksTask.Result;
+        }
+        catch (ApiException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            UserService.Logout();
+            Navigation.NavigateTo("/login", replace: true);
+        }
+        catch (ApiException ex) { errorMessage = ex.Message; }
+        catch { errorMessage = "No se pudo cargar el detalle del proyecto."; }
+        finally { isLoading = false; }
+    }
+
+    private async Task ApplySearchAsync()
+    {
+        currentPage = 1;
+        await LoadAllAsync();
+    }
+
+    private async Task HandleSearchKeyDownAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await ApplySearchAsync();
+    }
+
+    private async Task HandleStatusChangeAsync(ChangeEventArgs e)
+    {
+        var newStatus = e.Value?.ToString();
+        if (project == null || string.IsNullOrWhiteSpace(newStatus)) return;
+
+        isUpdatingProject = true;
+        try
+        {
+            await ProjectService.UpdateStatusAsync(project.Id, newStatus);
+            project.Status = newStatus;
+            Toast.ShowSuccess($"Estado actualizado a {newStatus}.");
+        }
+        catch (ApiException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            UserService.Logout();
+            Navigation.NavigateTo("/login", replace: true);
+        }
+        catch (ApiException ex) { Toast.ShowError(ex.Message); }
+        catch { Toast.ShowError("No se pudo cambiar el estado."); }
+        finally { isUpdatingProject = false; }
+    }
+
+    private async Task HandleColorChangeAsync(string? color)
+    {
+        if (project == null) return;
+
+        isUpdatingProject = true;
+        try
+        {
+            await ProjectService.UpdateColorAsync(project.Id, color);
+            project.AccentColor = color;
+            Toast.ShowSuccess("Color del proyecto actualizado.");
+        }
+        catch (ApiException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            UserService.Logout();
+            Navigation.NavigateTo("/login", replace: true);
+        }
+        catch (ApiException ex) { Toast.ShowError(ex.Message); }
+        catch { Toast.ShowError("No se pudo actualizar el color."); }
+        finally { isUpdatingProject = false; }
+    }
+
+    private async Task HandleSoftDeleteAsync()
+    {
+        if (project == null) return;
+
+        isUpdatingProject = true;
+        try
+        {
+            await ProjectService.SoftDeleteAsync(project.Id);
+            Toast.ShowSuccess("Proyecto movido a la papelera.");
+            Navigation.NavigateTo("/projects");
+        }
+        catch (ApiException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            UserService.Logout();
+            Navigation.NavigateTo("/login", replace: true);
+        }
+        catch (ApiException ex) { Toast.ShowError(ex.Message); }
+        catch { Toast.ShowError("No se pudo mover el proyecto a la papelera."); }
+        finally { isUpdatingProject = false; }
+    }
+
+    private async Task HandleCompleteTaskAsync(TaskReadDto task)
+    {
+        if (task.ZoneLatitude.HasValue && task.ZoneLongitude.HasValue)
+        {
+            Toast.ShowInfo("Esta tarea tiene zona geográfica y debe completarse desde la app móvil.");
+            return;
+        }
+
+        try
+        {
+            await TaskService.CompleteTaskAsync(task.Id);
+            Toast.ShowSuccess("Tarea completada.");
+            await LoadAllAsync();
+        }
+        catch (ApiException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            UserService.Logout();
+            Navigation.NavigateTo("/login", replace: true);
+        }
+        catch (ApiException ex) { Toast.ShowError(ex.Message); }
+        catch { Toast.ShowError("No se pudo completar la tarea."); }
+    }
+
+    private async Task HandleToggleSubtaskAsync((TaskReadDto Task, SubtaskReadDto Subtask) args)
+    {
+        var previous = args.Subtask.IsCompleted;
+        args.Subtask.IsCompleted = !previous;
+
+        try
+        {
+            await SubtaskService.ToggleAsync(args.Task.Id, args.Subtask.Id);
+        }
+        catch (ApiException ex)
+        {
+            args.Subtask.IsCompleted = previous;
+            Toast.ShowError(ex.Message);
+        }
+        catch
+        {
+            args.Subtask.IsCompleted = previous;
+            Toast.ShowError("No se pudo actualizar la subtarea.");
+        }
+    }
+
+    private async Task GoToPageAsync(int page)
+    {
+        currentPage = page;
+        await LoadAllAsync();
+    }
+
+    private static string FormatDateRange(DateOnly? start, DateOnly? end)
+    {
+        if (!start.HasValue && !end.HasValue) return "Sin fechas definidas";
+        var s = start.HasValue ? start.Value.ToString("d MMM yyyy", SpanishCulture) : "—";
+        var e = end.HasValue ? end.Value.ToString("d MMM yyyy", SpanishCulture) : "—";
+        return $"{s} → {e}";
+    }
+
+    private static string GetStatusPillClass(string? status) => status switch
+    {
+        "En progreso" => "accent-pill-blue",
+        "Completado" => "accent-pill-green",
+        "Archivado" => "accent-pill-neutral border-dashed",
+        _ => "accent-pill-neutral"
+    };
+
+    private static string GetAccentDotClass(string? color) => color switch
+    {
+        "red" => "accent-dot-red",
+        "orange" => "accent-dot-orange",
+        "yellow" => "accent-dot-yellow",
+        "green" => "accent-dot-green",
+        "blue" => "accent-dot-blue",
+        "purple" => "accent-dot-purple",
+        _ => "accent-dot-neutral"
+    };
+}

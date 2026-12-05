@@ -1,0 +1,132 @@
+@* Tarjeta reutilizable de proyecto (alineada con el prototipo SwissPrecision.html) *@
+
+@using System.Globalization
+@using ObliSem4Desktop.DTO.Projects
+
+<article @onclick="HandleCardClickAsync"
+         class="@GetCardClasses()">
+    <div>
+        <!-- Fila superior: Punto de acento + Nombre + Píldora de estado -->
+        <div class="flex items-start justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+                <span class="h-2 w-2 shrink-0 rounded-full @GetAccentDotClass(Project.AccentColor)"></span>
+                <h3 class="text-sm font-semibold tracking-tight text-ink truncate" title="@Project.Name">
+                    @Project.Name
+                </h3>
+            </div>
+
+            @if (AllowStatusCycle && OnCycleStatus.HasDelegate)
+            {
+                <button type="button"
+                        @onclick="HandleCycleStatusAsync"
+                        @onclick:stopPropagation="true"
+                        title="Clic para cambiar el estado"
+                        class="shrink-0 inline-flex items-center gap-1.5 font-mono text-[10px] font-medium px-2 py-0.5 rounded transition-opacity hover:opacity-80 cursor-pointer @GetStatusPillClass(Project.Status)">
+                    <span class="h-1.5 w-1.5 rounded-full @GetStatusDotClass(Project.Status)"></span>
+                    @Project.Status
+                </button>
+            }
+            else
+            {
+                <span class="shrink-0 inline-flex items-center gap-1.5 font-mono text-[10px] font-medium px-2 py-0.5 rounded @GetStatusPillClass(Project.Status)">
+                    <span class="h-1.5 w-1.5 rounded-full @GetStatusDotClass(Project.Status)"></span>
+                    @Project.Status
+                </span>
+            }
+        </div>
+
+        <!-- Descripción opcional -->
+        @if (!string.IsNullOrWhiteSpace(Project.Description))
+        {
+            <p class="text-xs text-subtext mt-2 line-clamp-2 leading-relaxed">@Project.Description</p>
+        }
+    </div>
+
+    <!-- Pie: Fechas + Progreso + Acciones opcionales -->
+    <div class="mt-4 pt-3 border-t border-hairline space-y-2">
+        <div class="flex items-center justify-between gap-2 font-mono text-[10.5px] text-subtext">
+            <span>@FormatDateRange(Project.StartDate, Project.EndDate)</span>
+            <span class="text-ink font-medium">@Project.CompleteTasks/@Project.TasksCount tareas · @Project.ProgressPercent%</span>
+        </div>
+
+        <div class="h-1 w-full rounded-full bg-elevated overflow-hidden">
+            <div class="h-full rounded-full transition-all duration-200 @GetAccentDotClass(Project.AccentColor)"
+                 style="@($"width: {Project.ProgressPercent}%;")"></div>
+        </div>
+
+        @if (FooterActions != null)
+        {
+            <div class="pt-2 flex items-center justify-end gap-2" @onclick:stopPropagation="true">
+                @FooterActions
+            </div>
+        }
+    </div>
+</article>
+
+@code {
+    private static readonly CultureInfo SpanishCulture = CultureInfo.GetCultureInfo("es-ES");
+
+    [Parameter, EditorRequired] public ProjectReadDTO Project { get; set; } = default!;
+    [Parameter] public bool IsSelected { get; set; }
+    [Parameter] public bool AllowStatusCycle { get; set; }
+    [Parameter] public string ExtraClass { get; set; } = string.Empty;
+    [Parameter] public EventCallback<ProjectReadDTO> OnClick { get; set; }
+    [Parameter] public EventCallback<ProjectReadDTO> OnCycleStatus { get; set; }
+    [Parameter] public RenderFragment? FooterActions { get; set; }
+
+    private bool IsArchived => string.Equals(Project.Status, "Archivado", StringComparison.OrdinalIgnoreCase);
+
+    private string GetCardClasses()
+    {
+        var baseClasses = $"flex flex-col justify-between rounded-lg bg-surface p-4 transition-all swiss-card {ExtraClass}";
+        var cursor = OnClick.HasDelegate ? "cursor-pointer" : string.Empty;
+
+        if (IsSelected)
+            return $"{baseClasses} {cursor} border border-ink ring-1 ring-ink/15";
+
+        if (Project.IsDeleted || IsArchived)
+            return $"{baseClasses} {cursor} border border-dashed border-hairline-strong opacity-75 hover:opacity-100";
+
+        return $"{baseClasses} {cursor} border border-hairline hover:border-hairline-strong";
+    }
+
+    private Task HandleCardClickAsync() =>
+        OnClick.HasDelegate ? OnClick.InvokeAsync(Project) : Task.CompletedTask;
+
+    private Task HandleCycleStatusAsync() =>
+        OnCycleStatus.HasDelegate ? OnCycleStatus.InvokeAsync(Project) : Task.CompletedTask;
+
+    private static string FormatDateRange(DateOnly? start, DateOnly? end)
+    {
+        if (!start.HasValue && !end.HasValue) return "Sin fechas";
+        var s = start.HasValue ? start.Value.ToString("d MMM", SpanishCulture) : "—";
+        var e = end.HasValue ? end.Value.ToString("d MMM", SpanishCulture) : "—";
+        return $"{s} → {e}";
+    }
+
+    private static string GetStatusPillClass(string? status) => status switch
+    {
+        "En progreso" => "accent-pill-blue",
+        "Completado" => "accent-pill-green",
+        "Archivado" => "accent-pill-neutral border-dashed",
+        _ => "accent-pill-neutral"
+    };
+
+    private static string GetStatusDotClass(string? status) => status switch
+    {
+        "En progreso" => "accent-dot-blue",
+        "Completado" => "accent-dot-green",
+        _ => "accent-dot-neutral"
+    };
+
+    private static string GetAccentDotClass(string? color) => color switch
+    {
+        "red" => "accent-dot-red",
+        "orange" => "accent-dot-orange",
+        "yellow" => "accent-dot-yellow",
+        "green" => "accent-dot-green",
+        "blue" => "accent-dot-blue",
+        "purple" => "accent-dot-purple",
+        _ => "accent-dot-neutral"
+    };
+}

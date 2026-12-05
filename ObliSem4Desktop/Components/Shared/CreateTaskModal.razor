@@ -1,0 +1,386 @@
+@* Modal para crear una nueva tarea (POST /api/tasks + adjunto opcional POST /api/tasks/{id}/attachment) *@
+
+@using System.Net
+@using Microsoft.AspNetCore.Components.Forms
+@using ObliSem4Desktop.DTO.Projects
+@using ObliSem4Desktop.DTO.Tasks
+@using ObliSem4Desktop.Service
+
+@inject TaskApiService TaskService
+@inject UserApiService UserService
+@inject ToastService Toast
+@inject NavigationManager Navigation
+
+@if (IsOpen)
+{
+    <div class="fixed inset-0 z-50 flex items-center justify-center bg-scrim backdrop-blur-[2px] p-4 swiss-backdrop-enter"
+         @onclick="HandleCloseAsync"
+         role="dialog"
+         aria-modal="true"
+         aria-labelledby="create-task-title">
+        <div class="swiss-card swiss-modal-enter w-full max-w-lg max-h-[90vh] overflow-y-auto p-5 space-y-4"
+             @onclick:stopPropagation>
+            <header class="flex items-center justify-between pb-3 border-b border-hairline">
+                <div>
+                    <h2 id="create-task-title" class="text-base font-semibold tracking-tight text-ink">
+                        Nueva tarea
+                    </h2>
+                    <p class="text-xs text-subtext mt-0.5">
+                        Las tareas no se pueden editar luego de crearse.
+                    </p>
+                </div>
+                <button type="button"
+                        disabled="@isSubmitting"
+                        @onclick="HandleCloseAsync"
+                        aria-label="Cerrar modal"
+                        class="h-7 w-7 rounded-md border border-transparent text-subtext hover:border-hairline hover:bg-elevated hover:text-ink cursor-pointer">
+                    ✕
+                </button>
+            </header>
+
+            @if (!string.IsNullOrWhiteSpace(errorMessage))
+            {
+                <div class="swiss-alert-danger" role="alert">@errorMessage</div>
+            }
+
+            <form @onsubmit="HandleSubmitAsync" @onsubmit:preventDefault class="space-y-4">
+                <!-- Título -->
+                <div class="space-y-1">
+                    <label for="task-title" class="block text-xs font-medium text-ink">Título *</label>
+                    <input id="task-title"
+                           type="text"
+                           maxlength="100"
+                           required
+                           @bind="title"
+                           placeholder="Ej: Preparar entrega final"
+                           class="swiss-input w-full px-3 py-2" />
+                </div>
+
+                <!-- Descripción con contador 0 / 500 -->
+                <div class="space-y-1">
+                    <div class="flex items-center justify-between">
+                        <label for="task-desc" class="block text-xs font-medium text-ink">Descripción</label>
+                        <span class="font-mono text-[10px] text-subtext">@description.Length / 500</span>
+                    </div>
+                    <textarea id="task-desc"
+                              rows="3"
+                              maxlength="500"
+                              @bind="description"
+                              @bind:event="oninput"
+                              placeholder="Detalles opcionales..."
+                              class="swiss-input w-full px-3 py-2 resize-y"></textarea>
+                </div>
+
+                <!-- Prioridad + Proyecto -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div class="space-y-1">
+                        <span class="block text-xs font-medium text-ink">Prioridad *</span>
+                        <div class="grid grid-cols-2 gap-1 rounded-md border border-hairline bg-elevated p-1 text-xs font-medium">
+                            <button type="button"
+                                    @onclick='() => priority = "low"'
+                                    class='@GetPriorityBtnClass("low")'>
+                                Baja
+                            </button>
+                            <button type="button"
+                                    @onclick='() => priority = "high"'
+                                    class='@GetPriorityBtnClass("high")'>
+                                Alta
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="space-y-1">
+                        <label for="task-project" class="block text-xs font-medium text-ink">Proyecto</label>
+                        <select id="task-project"
+                                @bind="selectedProjectIdText"
+                                class="swiss-input w-full px-2.5 py-2 text-xs">
+                            <option value="">Sin proyecto</option>
+                            @foreach (var project in Projects)
+                            {
+                                <option value="@project.Id">@project.Name</option>
+                            }
+                        </select>
+                    </div>
+                </div>
+
+                <!-- Color de acento (oculto si la tarea pertenece a un proyecto) -->
+                @if (!SelectedProjectId.HasValue)
+                {
+                    <div class="space-y-1.5">
+                        <span class="block text-xs font-medium text-ink">Color de acento</span>
+                        <AccentColorPicker @bind-Value="accentColor" />
+                    </div>
+                }
+                else
+                {
+                    <p class="font-mono text-[11px] text-subtext rounded-md border border-hairline bg-elevated/60 px-3 py-2">
+                        Esta tarea heredará el color de acento del proyecto seleccionado.
+                    </p>
+                }
+
+                <!-- Fecha límite -->
+                <div class="space-y-1">
+                    <label for="task-due" class="block text-xs font-medium text-ink">Fecha límite (opcional)</label>
+                    <input id="task-due"
+                           type="datetime-local"
+                           @bind="dueDateLocal"
+                           class="swiss-input w-full px-3 py-2 text-xs font-mono" />
+                </div>
+
+                <!-- Toggle para agregar subtareas con sintaxis -T -->
+                <div class="rounded-lg border border-hairline bg-elevated/40 p-3 space-y-2.5">
+                    <label class="flex items-center justify-between gap-3 cursor-pointer">
+                        <span class="text-xs font-medium text-ink">Agregar subtareas</span>
+                        <input type="checkbox"
+                               @bind="enableSubtasks"
+                               class="h-4 w-4 accent-ink cursor-pointer" />
+                    </label>
+
+                    @if (enableSubtasks)
+                    {
+                        <div class="space-y-2 pt-1">
+                            <textarea rows="2"
+                                      @bind="subtasksRaw"
+                                      @bind:event="oninput"
+                                      placeholder="-T Primera subtarea -T Segunda subtarea"
+                                      class="swiss-input w-full px-3 py-2 text-xs font-mono"></textarea>
+
+                            @{
+                                var parsed = ParseSubtasks(subtasksRaw);
+                            }
+                            @if (parsed.Count > 0)
+                            {
+                                <div class="flex flex-wrap gap-1.5">
+                                    @foreach (var item in parsed)
+                                    {
+                                        <span class="font-mono text-[11px] px-2 py-0.5 rounded border border-hairline bg-surface text-ink">
+                                            @item
+                                        </span>
+                                    }
+                                </div>
+                            }
+                            else
+                            {
+                                <p class="font-mono text-[10px] text-subtext">
+                                    Usá <code class="text-ink">-T</code> antes de cada subtarea para ver la vista previa.
+                                </p>
+                            }
+                        </div>
+                    }
+                </div>
+
+                <!-- Adjunto opcional único (máx. 10 MB) -->
+                <div class="rounded-lg border border-hairline bg-elevated/40 p-3 space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="text-xs font-medium text-ink">Archivo adjunto (opcional, máx. 10 MB)</span>
+                        @if (selectedFile != null)
+                        {
+                            <button type="button"
+                                    @onclick="ClearSelectedFile"
+                                    class="font-mono text-[10px] text-danger hover:underline cursor-pointer">
+                                Quitar
+                            </button>
+                        }
+                    </div>
+
+                    <InputFile OnChange="HandleFileSelected"
+                               class="block w-full text-xs text-subtext file:mr-3 file:rounded-md file:border file:border-hairline file:bg-surface file:px-2.5 file:py-1 file:text-xs file:font-medium file:text-ink hover:file:border-hairline-strong cursor-pointer" />
+
+                    @if (selectedFile != null)
+                    {
+                        <p class="font-mono text-[11px] text-ink truncate">
+                            @selectedFile.Name (@FormatFileSize(selectedFile.Size))
+                        </p>
+                    }
+                </div>
+
+                <!-- Nota de ubicación solo móvil -->
+                <p class="font-mono text-[10px] text-muted-text">
+                    Nota: la selección de zona geográfica está disponible únicamente en la aplicación móvil.
+                </p>
+
+                <!-- Acciones -->
+                <div class="flex items-center justify-end gap-2 pt-3 border-t border-hairline">
+                    <button type="button"
+                            disabled="@isSubmitting"
+                            @onclick="HandleCloseAsync"
+                            class="rounded-md border border-hairline bg-surface px-3 py-1.5 text-xs font-medium text-subtext hover:border-hairline-strong hover:text-ink transition-colors cursor-pointer disabled:opacity-50">
+                        Cancelar
+                    </button>
+                    <button type="submit"
+                            disabled="@isSubmitting"
+                            class="swiss-btn-primary text-xs px-4 py-1.5">
+                        @(isSubmitting ? "Creando..." : "Crear tarea")
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+}
+
+@code {
+    private const long MaxAttachmentBytes = 10 * 1024 * 1024;
+
+    [Parameter] public bool IsOpen { get; set; }
+    [Parameter] public List<ProjectReadDTO> Projects { get; set; } = new();
+    [Parameter] public int? DefaultProjectId { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback<TaskReadDto> OnCreated { get; set; }
+
+    private string title = string.Empty;
+    private string description = string.Empty;
+    private string priority = "low";
+    private string selectedProjectIdText = string.Empty;
+    private string? accentColor;
+    private DateTime? dueDateLocal;
+    private bool enableSubtasks;
+    private string subtasksRaw = string.Empty;
+    private IBrowserFile? selectedFile;
+    private string? errorMessage;
+    private bool isSubmitting;
+    private bool wasOpen;
+
+    private int? SelectedProjectId =>
+        int.TryParse(selectedProjectIdText, out var id) ? id : null;
+
+    protected override void OnParametersSet()
+    {
+        if (IsOpen && !wasOpen)
+        {
+            ResetForm();
+        }
+
+        wasOpen = IsOpen;
+    }
+
+    private void ResetForm()
+    {
+        title = string.Empty;
+        description = string.Empty;
+        priority = "low";
+        selectedProjectIdText = DefaultProjectId?.ToString() ?? string.Empty;
+        accentColor = null;
+        dueDateLocal = null;
+        enableSubtasks = false;
+        subtasksRaw = string.Empty;
+        selectedFile = null;
+        errorMessage = null;
+    }
+
+    private void HandleFileSelected(InputFileChangeEventArgs e)
+    {
+        errorMessage = null;
+        var file = e.File;
+        if (file.Size > MaxAttachmentBytes)
+        {
+            selectedFile = null;
+            errorMessage = "El archivo supera el tamaño máximo permitido de 10 MB.";
+            return;
+        }
+
+        selectedFile = file;
+    }
+
+    private void ClearSelectedFile() => selectedFile = null;
+
+    private async Task HandleSubmitAsync()
+    {
+        errorMessage = null;
+
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            errorMessage = "El título es obligatorio.";
+            return;
+        }
+
+        isSubmitting = true;
+        try
+        {
+            var projectId = SelectedProjectId;
+            var parsedSubtasks = enableSubtasks ? ParseSubtasks(subtasksRaw) : null;
+
+            var dto = new TaskCreateDto
+            {
+                Title = title.Trim(),
+                Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim(),
+                Priority = priority,
+                ProjectId = projectId,
+                DueDate = dueDateLocal.HasValue ? DateTime.SpecifyKind(dueDateLocal.Value, DateTimeKind.Local).ToUniversalTime() : null,
+                AccentColor = projectId.HasValue ? null : accentColor,
+                Subtasks = parsedSubtasks is { Count: > 0 } ? parsedSubtasks : null
+            };
+
+            var created = await TaskService.CreateAsync(dto);
+
+            // Si el usuario eligió archivo, se sube inmediatamente tras crear la tarea
+            if (selectedFile != null)
+            {
+                try
+                {
+                    await using var stream = selectedFile.OpenReadStream(MaxAttachmentBytes);
+                    created = await TaskService.UploadAttachmentAsync(
+                        created.Id,
+                        stream,
+                        selectedFile.Name,
+                        selectedFile.ContentType);
+                }
+                catch (ApiException ex)
+                {
+                    Toast.ShowError($"Tarea creada, pero falló la subida del adjunto: {ex.Message}");
+                }
+                catch
+                {
+                    Toast.ShowError("Tarea creada, pero no se pudo subir el archivo adjunto.");
+                }
+            }
+
+            Toast.ShowSuccess("Tarea creada.");
+            await OnCreated.InvokeAsync(created);
+            await OnClose.InvokeAsync();
+        }
+        catch (ApiException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            UserService.Logout();
+            Navigation.NavigateTo("/login", replace: true);
+        }
+        catch (ApiException ex)
+        {
+            errorMessage = ex.Message;
+        }
+        catch
+        {
+            errorMessage = "No se pudo crear la tarea.";
+        }
+        finally
+        {
+            isSubmitting = false;
+        }
+    }
+
+    private Task HandleCloseAsync() => isSubmitting ? Task.CompletedTask : OnClose.InvokeAsync();
+
+    // Parseo cliente de subtareas separadas por "-T"
+    private static List<string> ParseSubtasks(string input)
+    {
+        if (string.IsNullOrWhiteSpace(input))
+            return new List<string>();
+
+        return input
+            .Split("-T", StringSplitOptions.RemoveEmptyEntries)
+            .Select(s => s.Trim())
+            .Where(s => !string.IsNullOrWhiteSpace(s))
+            .ToList();
+    }
+
+    private string GetPriorityBtnClass(string value) =>
+        priority == value
+            ? "py-1.5 rounded bg-surface text-ink border border-hairline cursor-pointer transition-colors"
+            : "py-1.5 rounded text-subtext hover:text-ink border border-transparent cursor-pointer transition-colors";
+
+    private static string FormatFileSize(long bytes)
+    {
+        if (bytes < 1024) return $"{bytes} B";
+        if (bytes < 1024 * 1024) return $"{bytes / 1024.0:F1} KB";
+        return $"{bytes / (1024.0 * 1024.0):F2} MB";
+    }
+}

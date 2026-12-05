@@ -1,0 +1,417 @@
+@* Modal de detalle de tarea: descripción completa, adjunto por tipo, subtareas, completar y papelera *@
+
+@using System.Globalization
+@using System.Net
+@using Microsoft.AspNetCore.Components.Forms
+@using ObliSem4Desktop.DTO.Projects
+@using ObliSem4Desktop.DTO.Tasks
+@using ObliSem4Desktop.Service
+
+@inject TaskApiService TaskService
+@inject SubtaskApiService SubtaskService
+@inject UserApiService UserService
+@inject ToastService Toast
+@inject NavigationManager Navigation
+
+@if (TaskItem != null)
+{
+    var effectiveColor = Project != null ? Project.AccentColor : TaskItem.AccentColor;
+    var isDone = TaskItem.CompletedAt.HasValue;
+    var hasZone = TaskItem.ZoneLatitude.HasValue && TaskItem.ZoneLongitude.HasValue;
+
+    <div class="fixed inset-0 z-40 flex items-center justify-center bg-scrim backdrop-blur-[2px] p-4 swiss-backdrop-enter"
+         @onclick="HandleCloseAsync"
+         role="dialog"
+         aria-modal="true"
+         aria-labelledby="task-detail-title">
+        <div class="swiss-card swiss-modal-enter w-full max-w-xl max-h-[90vh] overflow-y-auto p-5 space-y-4"
+             @onclick:stopPropagation>
+            <!-- Encabezado -->
+            <header class="flex items-start justify-between gap-3 pb-3 border-b border-hairline">
+                <div class="flex items-start gap-2.5 min-w-0">
+                    <span class="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full @GetAccentDotClass(effectiveColor)"></span>
+                    <div class="min-w-0">
+                        <h2 id="task-detail-title"
+                            class="text-base font-semibold tracking-tight text-ink @(isDone ? "line-through text-subtext" : "")">
+                            @TaskItem.Title
+                        </h2>
+                        <p class="font-mono text-[10.5px] text-subtext mt-0.5">
+                            Creada el @TaskItem.CreatedAt.ToLocalTime().ToString("d MMM yyyy, HH:mm", SpanishCulture)
+                        </p>
+                    </div>
+                </div>
+
+                <button type="button"
+                        @onclick="HandleCloseAsync"
+                        aria-label="Cerrar detalle"
+                        class="h-7 w-7 shrink-0 rounded-md border border-transparent text-subtext hover:border-hairline hover:bg-elevated hover:text-ink cursor-pointer">
+                    ✕
+                </button>
+            </header>
+
+            <!-- Metadatos -->
+            <div class="flex flex-wrap items-center gap-2">
+                @if (string.Equals(TaskItem.Priority, "high", StringComparison.OrdinalIgnoreCase))
+                {
+                    <span class="inline-flex items-center gap-1 font-mono text-[11px] px-2 py-0.5 rounded accent-pill-red">
+                        <span class="h-1.5 w-1.5 rounded-full accent-dot-red"></span>
+                        Prioridad alta
+                    </span>
+                }
+                else
+                {
+                    <span class="font-mono text-[11px] text-subtext px-2 py-0.5 rounded border border-hairline bg-elevated/60">
+                        Prioridad baja
+                    </span>
+                }
+
+                @if (Project != null)
+                {
+                    <span class="inline-flex items-center text-xs font-medium px-2 py-0.5 rounded @GetAccentPillClass(effectiveColor)">
+                        @Project.Name
+                    </span>
+                }
+                else
+                {
+                    <span class="font-mono text-[11px] text-subtext px-2 py-0.5 rounded border border-dashed border-hairline-strong">
+                        Sin proyecto
+                    </span>
+                }
+
+                @if (TaskItem.DueDate.HasValue)
+                {
+                    <span class="font-mono text-[11px] text-subtext px-2 py-0.5 rounded border border-hairline">
+                        Vence: @TaskItem.DueDate.Value.ToLocalTime().ToString("d MMM yyyy, HH:mm", SpanishCulture)
+                    </span>
+                }
+
+                @if (isDone)
+                {
+                    <span class="font-mono text-[11px] px-2 py-0.5 rounded accent-pill-green">
+                        Completada
+                    </span>
+                }
+            </div>
+
+            <!-- Descripción completa -->
+            @if (!string.IsNullOrWhiteSpace(TaskItem.Description))
+            {
+                <div class="space-y-1">
+                    <h3 class="text-[11px] font-semibold uppercase tracking-wider text-subtext">Descripción</h3>
+                    <p class="text-sm text-ink leading-relaxed whitespace-pre-line">@TaskItem.Description</p>
+                </div>
+            }
+
+            <!-- Zona geográfica (solo lectura en escritorio) -->
+            @if (hasZone)
+            {
+                <div class="rounded-lg border border-hairline bg-elevated/50 p-3 space-y-1">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="text-xs font-medium text-ink">Zona geográfica requerida</span>
+                        <span class="font-mono text-[10px] text-subtext px-1.5 py-0.5 rounded border border-dashed border-hairline-strong">
+                            Solo app móvil
+                        </span>
+                    </div>
+                    <p class="font-mono text-[11px] text-subtext">
+                        @(string.IsNullOrWhiteSpace(TaskItem.ZoneAddress) ? "Ubicación personalizada" : TaskItem.ZoneAddress)
+                        · Radio: @(TaskItem.ZoneRadiusMeters)m
+                    </p>
+                </div>
+            }
+
+            <!-- Adjunto (vista previa según tipo MIME o subida única si aún no tiene) -->
+            <div class="space-y-2">
+                <h3 class="text-[11px] font-semibold uppercase tracking-wider text-subtext">Adjunto</h3>
+
+                @if (!string.IsNullOrWhiteSpace(TaskItem.AttachmentUrl))
+                {
+                    <AttachmentPreview Url="@TaskItem.AttachmentUrl"
+                                       FileName="@TaskItem.AttachmentName"
+                                       MimeType="@TaskItem.AttachmentType" />
+                }
+                else if (!TaskItem.IsDeleted)
+                {
+                    <div class="rounded-lg border border-dashed border-hairline-strong p-3 space-y-2">
+                        <p class="text-xs text-subtext">
+                            Sin archivo adjunto. Podés subir un único archivo (máx. 10 MB).
+                        </p>
+                        <InputFile OnChange="HandleUploadAttachmentAsync"
+                                   disabled="@isUploading"
+                                   class="block w-full text-xs text-subtext file:mr-3 file:rounded-md file:border file:border-hairline file:bg-surface file:px-2.5 file:py-1 file:text-xs file:font-medium file:text-ink hover:file:border-hairline-strong cursor-pointer" />
+                        @if (isUploading)
+                        {
+                            <p class="font-mono text-[11px] text-subtext">Subiendo archivo...</p>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <p class="font-mono text-[11px] text-muted-text">Sin archivo adjunto.</p>
+                }
+            </div>
+
+            <!-- Subtareas interactivas -->
+            @if (TaskItem.SubtasksCount > 0)
+            {
+                <div class="space-y-2">
+                    <div class="flex items-center justify-between">
+                        <h3 class="text-[11px] font-semibold uppercase tracking-wider text-subtext">
+                            Subtareas (@TaskItem.CompletedSubtasks/@TaskItem.SubtasksCount)
+                        </h3>
+                        <span class="font-mono text-[11px] text-subtext">@TaskItem.ProgressPercent%</span>
+                    </div>
+
+                    <div class="h-1.5 w-full rounded-full bg-elevated overflow-hidden">
+                        <div class="h-full rounded-full transition-all duration-150 @GetAccentDotClass(effectiveColor)"
+                             style="@($"width: {TaskItem.ProgressPercent}%;")"></div>
+                    </div>
+
+                    <ul class="space-y-2 pt-1 list-none p-0 m-0">
+                        @foreach (var subtask in TaskItem.Subtasks)
+                        {
+                            <li class="flex items-center gap-2.5 text-sm">
+                                <button type="button"
+                                        disabled="@(TaskItem.IsDeleted || busySubtaskIds.Contains(subtask.Id))"
+                                        @onclick="() => HandleToggleSubtaskAsync(subtask)"
+                                        aria-label="Cambiar estado de subtarea"
+                                        class="h-4 w-4 shrink-0 rounded border flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50 @(subtask.IsCompleted ? "border-ink bg-primary-bg text-primary-text" : "border-hairline-strong hover:border-ink")">
+                                    @if (subtask.IsCompleted)
+                                    {
+                                        <svg class="h-2.5 w-2.5" viewBox="0 0 12 12" fill="none">
+                                            <path d="M2.5 6L5 8.5L9.5 3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                                        </svg>
+                                    }
+                                </button>
+                                <span class="@(subtask.IsCompleted ? "line-through text-subtext" : "text-ink")">
+                                    @subtask.Description
+                                </span>
+                            </li>
+                        }
+                    </ul>
+                </div>
+            }
+
+            <!-- Pie de acciones -->
+            <footer class="flex items-center justify-between gap-2 pt-3 border-t border-hairline">
+                @if (!TaskItem.IsDeleted)
+                {
+                    <button type="button"
+                            disabled="@isBusy"
+                            @onclick="() => isDeleteConfirmOpen = true"
+                            class="swiss-btn-danger">
+                        Mover a papelera
+                    </button>
+
+                    @if (!isDone)
+                    {
+                        <button type="button"
+                                disabled="@isBusy"
+                                @onclick="HandleCompleteTaskAsync"
+                                class="swiss-btn-primary text-xs px-4 py-1.5">
+                            @(hasZone ? "Completar en app móvil" : "Marcar como completada")
+                        </button>
+                    }
+                }
+                else
+                {
+                    <span class="font-mono text-[11px] text-subtext">Tarea en la papelera</span>
+                }
+            </footer>
+        </div>
+    </div>
+
+    <ConfirmModal IsOpen="@isDeleteConfirmOpen"
+                  Title="Mover tarea a la papelera"
+                  Message="@($"¿Querés mover \"{TaskItem.Title}\" a la papelera? Podrás restaurarla después.")"
+                  ConfirmText="Mover a papelera"
+                  IsDanger="true"
+                  IsBusy="@isBusy"
+                  OnConfirm="HandleSoftDeleteAsync"
+                  OnCancel="() => isDeleteConfirmOpen = false" />
+}
+
+@code {
+    private const long MaxAttachmentBytes = 10 * 1024 * 1024;
+    private static readonly CultureInfo SpanishCulture = CultureInfo.GetCultureInfo("es-ES");
+
+    [Parameter] public TaskReadDto? TaskItem { get; set; }
+    [Parameter] public ProjectReadDTO? Project { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    private bool isBusy;
+    private bool isUploading;
+    private bool isDeleteConfirmOpen;
+    private readonly HashSet<int> busySubtaskIds = new();
+
+    private Task HandleCloseAsync() => OnClose.InvokeAsync();
+
+    private async Task HandleCompleteTaskAsync()
+    {
+        if (TaskItem == null) return;
+
+        if (TaskItem.ZoneLatitude.HasValue && TaskItem.ZoneLongitude.HasValue)
+        {
+            Toast.ShowInfo("Esta tarea tiene zona geográfica y debe completarse desde la app móvil.");
+            return;
+        }
+
+        isBusy = true;
+        try
+        {
+            await TaskService.CompleteTaskAsync(TaskItem.Id);
+            TaskItem.CompletedAt = DateTime.UtcNow;
+            Toast.ShowSuccess("Tarea completada.");
+            await OnChanged.InvokeAsync();
+        }
+        catch (ApiException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            UserService.Logout();
+            Navigation.NavigateTo("/login", replace: true);
+        }
+        catch (ApiException ex)
+        {
+            Toast.ShowError(ex.Message);
+        }
+        catch
+        {
+            Toast.ShowError("No se pudo completar la tarea.");
+        }
+        finally
+        {
+            isBusy = false;
+        }
+    }
+
+    private async Task HandleToggleSubtaskAsync(SubtaskReadDto subtask)
+    {
+        if (TaskItem == null || !busySubtaskIds.Add(subtask.Id)) return;
+
+        var previous = subtask.IsCompleted;
+        subtask.IsCompleted = !previous;
+
+        try
+        {
+            await SubtaskService.ToggleAsync(TaskItem.Id, subtask.Id);
+            await OnChanged.InvokeAsync();
+        }
+        catch (ApiException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            subtask.IsCompleted = previous;
+            UserService.Logout();
+            Navigation.NavigateTo("/login", replace: true);
+        }
+        catch (ApiException ex)
+        {
+            subtask.IsCompleted = previous;
+            Toast.ShowError(ex.Message);
+        }
+        catch
+        {
+            subtask.IsCompleted = previous;
+            Toast.ShowError("No se pudo actualizar la subtarea.");
+        }
+        finally
+        {
+            busySubtaskIds.Remove(subtask.Id);
+        }
+    }
+
+    private async Task HandleUploadAttachmentAsync(InputFileChangeEventArgs e)
+    {
+        if (TaskItem == null) return;
+
+        var file = e.File;
+        if (file.Size > MaxAttachmentBytes)
+        {
+            Toast.ShowError("El archivo supera el máximo permitido de 10 MB.");
+            return;
+        }
+
+        isUploading = true;
+        try
+        {
+            await using var stream = file.OpenReadStream(MaxAttachmentBytes);
+            var updated = await TaskService.UploadAttachmentAsync(TaskItem.Id, stream, file.Name, file.ContentType);
+
+            TaskItem.AttachmentKey = updated.AttachmentKey;
+            TaskItem.AttachmentName = updated.AttachmentName;
+            TaskItem.AttachmentType = updated.AttachmentType;
+            TaskItem.AttachmentUrl = updated.AttachmentUrl;
+
+            Toast.ShowSuccess("Archivo adjunto subido.");
+            await OnChanged.InvokeAsync();
+        }
+        catch (ApiException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            UserService.Logout();
+            Navigation.NavigateTo("/login", replace: true);
+        }
+        catch (ApiException ex)
+        {
+            Toast.ShowError(ex.Message);
+        }
+        catch
+        {
+            Toast.ShowError("No se pudo subir el archivo adjunto.");
+        }
+        finally
+        {
+            isUploading = false;
+        }
+    }
+
+    private async Task HandleSoftDeleteAsync()
+    {
+        if (TaskItem == null) return;
+
+        isBusy = true;
+        try
+        {
+            await TaskService.SoftDeleteAsync(TaskItem.Id);
+            isDeleteConfirmOpen = false;
+            Toast.ShowSuccess("Tarea movida a la papelera.");
+            await OnChanged.InvokeAsync();
+            await OnClose.InvokeAsync();
+        }
+        catch (ApiException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            UserService.Logout();
+            Navigation.NavigateTo("/login", replace: true);
+        }
+        catch (ApiException ex)
+        {
+            Toast.ShowError(ex.Message);
+        }
+        catch
+        {
+            Toast.ShowError("No se pudo mover la tarea a la papelera.");
+        }
+        finally
+        {
+            isBusy = false;
+        }
+    }
+
+    private static string GetAccentDotClass(string? color) => color switch
+    {
+        "red" => "accent-dot-red",
+        "orange" => "accent-dot-orange",
+        "yellow" => "accent-dot-yellow",
+        "green" => "accent-dot-green",
+        "blue" => "accent-dot-blue",
+        "purple" => "accent-dot-purple",
+        _ => "accent-dot-neutral"
+    };
+
+    private static string GetAccentPillClass(string? color) => color switch
+    {
+        "red" => "accent-pill-red",
+        "orange" => "accent-pill-orange",
+        "yellow" => "accent-pill-yellow",
+        "green" => "accent-pill-green",
+        "blue" => "accent-pill-blue",
+        "purple" => "accent-pill-purple",
+        _ => "accent-pill-neutral"
+    };
+}

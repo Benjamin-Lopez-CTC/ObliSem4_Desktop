@@ -11,6 +11,11 @@ namespace ObliSem4Desktop.Service
         // Evento para notificar cambios de sesión o tema a la UI
         public event Action? OnChange;
 
+        // Evento para refrescar la lista lateral de proyectos cuando se crean, modifican o eliminan
+        public event Action? OnProjectsChanged;
+
+        public void NotifyProjectsChanged() => OnProjectsChanged?.Invoke();
+
         public bool EstaLogueado =>
             !string.IsNullOrEmpty(Token) && ExpiresAt > DateTime.UtcNow;
 

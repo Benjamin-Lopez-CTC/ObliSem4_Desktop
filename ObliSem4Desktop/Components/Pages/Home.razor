@@ -212,7 +212,7 @@
             </div>
         </section>
 
-        <!-- Franja horizontal con scroll de proyectos -->
+        <!-- Franja horizontal con scroll de proyectos (ProjectCard compartido) -->
         <section class="space-y-2.5" aria-label="Proyectos">
             <div class="flex items-center justify-between px-1">
                 <div class="flex items-center gap-2">
@@ -238,45 +238,9 @@
                 <div class="flex gap-3.5 overflow-x-auto pb-2">
                     @foreach (var project in FilteredProjects)
                     {
-                        <a href="/projects"
-                           class="swiss-card swiss-card-interactive shrink-0 w-72 p-3.5 flex flex-col justify-between gap-2.5 no-underline text-ink">
-                            <div class="space-y-1.5">
-                                <div class="flex items-start justify-between gap-2">
-                                    <div class="flex items-center gap-2 min-w-0">
-                                        <span class="h-2 w-2 shrink-0 rounded-full @GetAccentDotClass(project.AccentColor)"></span>
-                                        <h3 class="text-[13.5px] font-medium tracking-tight truncate" title="@project.Name">
-                                            @project.Name
-                                        </h3>
-                                    </div>
-                                    <span class="shrink-0 font-mono text-[10px] px-1.5 py-0.5 rounded @GetProjectStatusPillClass(project.Status)">
-                                        @project.Status
-                                    </span>
-                                </div>
-
-                                @if (!string.IsNullOrWhiteSpace(project.Description))
-                                {
-                                    <p class="text-xs text-subtext leading-relaxed line-clamp-2">@project.Description</p>
-                                }
-
-                                @if (project.StartDate.HasValue || project.EndDate.HasValue)
-                                {
-                                    <p class="font-mono text-[10.5px] text-subtext">
-                                        @FormatDateRange(project.StartDate, project.EndDate)
-                                    </p>
-                                }
-                            </div>
-
-                            <div class="space-y-1.5 pt-1 border-t border-hairline">
-                                <div class="flex items-center justify-between font-mono text-[11px] text-subtext">
-                                    <span>@project.CompleteTasks/@project.TasksCount tareas</span>
-                                    <span>@project.ProgressPercent%</span>
-                                </div>
-                                <div class="h-1 w-full rounded-full bg-elevated overflow-hidden">
-                                    <div class="h-full rounded-full transition-all duration-150 @GetAccentDotClass(project.AccentColor)"
-                                         style="@($"width: {project.ProgressPercent}%;")"></div>
-                                </div>
-                            </div>
-                        </a>
+                        <ProjectCard Project="@project"
+                                     ExtraClass="shrink-0 w-72"
+                                     OnClick="OpenProjectDetail" />
                     }
                 </div>
             }
@@ -290,6 +254,29 @@
         </section>
     }
 </div>
+
+<!-- Botón flotante de solo ícono para acceso Admin -->
+@if (string.Equals(Sesion.Usuario?.Role, "Admin", StringComparison.Ordinal))
+{
+    <a href="/admin"
+       title="Panel de administración"
+       aria-label="Panel de administración"
+       class="swiss-card fixed bottom-6 right-6 z-30 inline-flex h-11 w-11 items-center justify-center rounded-full border border-hairline-strong bg-surface text-ink hover:bg-elevated hover:border-ink transition-colors no-underline">
+        <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+        </svg>
+    </a>
+}
+
+<CreateTaskModal IsOpen="@isCreateTaskOpen"
+                 Projects="@projects"
+                 OnClose="() => isCreateTaskOpen = false"
+                 OnCreated="async _ => await LoadDashboardAsync()" />
+
+<TaskDetailModal TaskItem="@selectedTask"
+                 Project="@GetSelectedTaskProject()"
+                 OnClose="() => selectedTask = null"
+                 OnChanged="LoadDashboardAsync" />
 
 @code {
     private static readonly string[] AllowedAccents = ["red", "orange", "yellow", "green", "blue", "purple"];
@@ -309,8 +296,9 @@
     private bool onlyWithAttachment;
     private bool onlyWithSubtasks;
 
-    // Estado de tarjetas expandidas y acciones en curso
-    private readonly HashSet<int> expandedTaskIds = new();
+    // Estado de modales y acciones en curso
+    private bool isCreateTaskOpen;
+    private TaskReadDto? selectedTask;
     private readonly HashSet<int> busyTaskIds = new();
     private readonly HashSet<int> busySubtaskIds = new();
 
@@ -404,7 +392,15 @@
                 <div class="space-y-2.5">
                     @foreach (var task in visibleTasks)
                     {
-                        @RenderTaskCard(task, bucketKey)
+                        var project = task.IdProject.HasValue && projectsById.TryGetValue(task.IdProject.Value, out var p) ? p : null;
+
+                        <TaskCard TaskItem="@task"
+                                  Project="@project"
+                                  IsOverdue="@(bucketKey == "overdue" && !task.CompletedAt.HasValue)"
+                                  IsBusy="@busyTaskIds.Contains(task.Id)"
+                                  OnOpenDetail="t => selectedTask = t"
+                                  OnComplete="HandleCompleteTaskAsync"
+                                  OnToggleSubtask="HandleToggleSubtaskAsync" />
                     }
 
                     @if (hiddenCount > 0)
@@ -422,167 +418,11 @@
         </div>
     };
 
-    private RenderFragment RenderTaskCard(TaskReadDto task, string bucketKey) => __builder =>
-    {
-        var effectiveColor = GetEffectiveAccentColor(task);
-        var project = task.IdProject.HasValue && projectsById.TryGetValue(task.IdProject.Value, out var foundProject)
-            ? foundProject
-            : null;
-        var isDone = task.CompletedAt.HasValue;
-        var hasZone = task.ZoneLatitude.HasValue && task.ZoneLongitude.HasValue;
-        var isExpanded = expandedTaskIds.Contains(task.Id);
-        var isTaskBusy = busyTaskIds.Contains(task.Id);
+    private void OpenProjectDetail(ProjectReadDTO project) =>
+        Navigation.NavigateTo($"/projects/{project.Id}");
 
-        <article class="swiss-card swiss-card-interactive p-3.5 @(isDone ? "opacity-60" : "")">
-            <!-- Encabezado: Checkbox + Punto de acento + Título + Prioridad -->
-            <div class="flex items-start gap-2.5">
-                <button type="button"
-                        disabled="@(isDone || isTaskBusy)"
-                        @onclick="() => HandleCompleteTaskAsync(task)"
-                        title="@(hasZone ? "Completar desde la app móvil (tarea con zona geográfica)" : "Marcar tarea como completada")"
-                        aria-label="Completar tarea"
-                        class="mt-0.5 h-4 w-4 shrink-0 rounded border flex items-center justify-center transition-colors cursor-pointer disabled:cursor-not-allowed @(isDone ? "border-ink bg-primary-bg text-primary-text" : "border-hairline-strong hover:border-ink")">
-                    @if (isDone)
-                    {
-                        <svg class="h-2.5 w-2.5" viewBox="0 0 12 12" fill="none">
-                            <path d="M2.5 6L5 8.5L9.5 3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
-                        </svg>
-                    }
-                </button>
-
-                <div class="flex-1 min-w-0">
-                    <div class="flex items-start justify-between gap-2">
-                        <div class="flex items-center gap-2 min-w-0">
-                            <span class="h-2 w-2 shrink-0 rounded-full @GetAccentDotClass(effectiveColor)"></span>
-                            <h3 class="text-[13.5px] font-medium leading-snug tracking-tight text-ink truncate @(isDone ? "line-through text-subtext" : "")"
-                                title="@task.Title">
-                                @task.Title
-                            </h3>
-                        </div>
-
-                        @if (string.Equals(task.Priority, "high", StringComparison.OrdinalIgnoreCase))
-                        {
-                            <span class="shrink-0 inline-flex items-center gap-1 font-mono text-[10px] px-1.5 py-0.5 rounded accent-pill-red">
-                                <span class="h-1.5 w-1.5 rounded-full accent-dot-red"></span>
-                                Alta
-                            </span>
-                        }
-                        else
-                        {
-                            <span class="shrink-0 font-mono text-[10px] text-subtext px-1.5 py-0.5 rounded border border-hairline bg-elevated/60">
-                                Baja
-                            </span>
-                        }
-                    </div>
-
-                    @if (!string.IsNullOrWhiteSpace(task.Description))
-                    {
-                        <p class="text-xs text-subtext mt-1 leading-relaxed line-clamp-2">@task.Description</p>
-                    }
-                </div>
-            </div>
-
-            <!-- Metadatos: Fecha, Proyecto, Ubicación y Adjunto -->
-            <div class="flex flex-wrap items-center gap-1.5 mt-3 pl-6">
-                <span class="font-mono text-[10.5px] px-1.5 py-0.5 rounded border border-hairline @(bucketKey == "overdue" && !isDone ? "text-danger" : "text-subtext")">
-                    @FormatShortDate(task.DueDate)
-                </span>
-
-                @if (project != null)
-                {
-                    <span class="inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded @GetAccentPillClass(effectiveColor)">
-                        @project.Name
-                    </span>
-                }
-                else
-                {
-                    <span class="font-mono text-[10.5px] text-subtext/80 px-1.5 py-0.5 rounded border border-dashed border-hairline-strong">
-                        Sin proyecto
-                    </span>
-                }
-
-                @if (hasZone)
-                {
-                    <span class="inline-flex items-center gap-1 font-mono text-[10.5px] text-subtext px-1.5 py-0.5 rounded bg-elevated border border-hairline"
-                          title="Esta tarea requiere estar dentro de la zona desde la app móvil para completarla">
-                        <svg class="h-3 w-3 opacity-75 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
-                            <circle cx="12" cy="10" r="3" />
-                        </svg>
-                        <span>@(string.IsNullOrWhiteSpace(task.ZoneAddress) ? "Zona geográfica" : task.ZoneAddress) (@(task.ZoneRadiusMeters)m)</span>
-                    </span>
-
-                    @if (!isDone)
-                    {
-                        <span class="font-mono text-[10px] text-subtext px-1.5 py-0.5 rounded border border-dashed border-hairline-strong">
-                            Completar en app móvil
-                        </span>
-                    }
-                }
-
-                @if (!string.IsNullOrWhiteSpace(task.AttachmentName) && !string.IsNullOrWhiteSpace(task.AttachmentUrl))
-                {
-                    <a href="@task.AttachmentUrl"
-                       target="_blank"
-                       rel="noopener noreferrer"
-                       class="inline-flex items-center gap-1 font-mono text-[10.5px] text-subtext hover:text-ink px-1.5 py-0.5 rounded bg-elevated border border-hairline transition-colors no-underline">
-                        <svg class="h-3 w-3 opacity-75 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
-                        </svg>
-                        <span class="truncate max-w-[160px]">@task.AttachmentName</span>
-                    </a>
-                }
-            </div>
-
-            <!-- Subtareas (SubtaskReadDto) -->
-            @if (task.SubtasksCount > 0)
-            {
-                <div class="mt-3 pt-2.5 pl-6 border-t border-hairline">
-                    <button type="button"
-                            @onclick="() => ToggleExpand(task.Id)"
-                            class="w-full flex items-center justify-between text-[11px] text-subtext hover:text-ink transition-colors cursor-pointer">
-                        <span class="font-mono flex items-center gap-1.5">
-                            <span class="text-[9px]">@(isExpanded ? "▼" : "▶")</span>
-                            <span>Subtareas @task.CompletedSubtasks/@task.SubtasksCount</span>
-                        </span>
-                        <span class="font-mono">@task.ProgressPercent%</span>
-                    </button>
-
-                    <div class="mt-1.5 h-1 w-full rounded-full bg-elevated overflow-hidden">
-                        <div class="h-full rounded-full transition-all duration-150 @GetAccentDotClass(effectiveColor)"
-                             style="@($"width: {task.ProgressPercent}%;")"></div>
-                    </div>
-
-                    @if (isExpanded)
-                    {
-                        <ul class="mt-2.5 space-y-1.5 list-none p-0 m-0">
-                            @foreach (var subtask in task.Subtasks)
-                            {
-                                var isSubBusy = busySubtaskIds.Contains(subtask.Id);
-                                <li class="flex items-center gap-2 text-xs">
-                                    <button type="button"
-                                            disabled="@isSubBusy"
-                                            @onclick="() => HandleToggleSubtaskAsync(task, subtask)"
-                                            aria-label="Cambiar estado de subtarea"
-                                            class="h-3.5 w-3.5 shrink-0 rounded border flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50 @(subtask.IsCompleted ? "border-ink bg-primary-bg text-primary-text" : "border-hairline-strong hover:border-ink")">
-                                        @if (subtask.IsCompleted)
-                                        {
-                                            <svg class="h-2 w-2" viewBox="0 0 12 12" fill="none">
-                                                <path d="M2.5 6L5 8.5L9.5 3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-                                            </svg>
-                                        }
-                                    </button>
-                                    <span class="@(subtask.IsCompleted ? "line-through text-subtext" : "text-ink")">
-                                        @subtask.Description
-                                    </span>
-                                </li>
-                            }
-                        </ul>
-                    }
-                </div>
-            }
-        </article>
-    };
+    private ProjectReadDTO? GetSelectedTaskProject() =>
+        selectedTask?.IdProject is int pid && projectsById.TryGetValue(pid, out var p) ? p : null;
 
     private async Task HandleCompleteTaskAsync(TaskReadDto task)
     {
@@ -622,46 +462,43 @@
         }
     }
 
-    private async Task HandleToggleSubtaskAsync(TaskReadDto task, SubtaskReadDto subtask)
+    private async Task HandleToggleSubtaskAsync((TaskReadDto Task, SubtaskReadDto Subtask) args)
     {
-        if (!busySubtaskIds.Add(subtask.Id))
+        if (!busySubtaskIds.Add(args.Subtask.Id))
         {
             return;
         }
 
-        var previous = subtask.IsCompleted;
-        subtask.IsCompleted = !previous;
+        var previous = args.Subtask.IsCompleted;
+        args.Subtask.IsCompleted = !previous;
 
         try
         {
-            await SubtaskService.ToggleAsync(task.Id, subtask.Id);
+            await SubtaskService.ToggleAsync(args.Task.Id, args.Subtask.Id);
         }
         catch (ApiException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
         {
-            subtask.IsCompleted = previous;
+            args.Subtask.IsCompleted = previous;
             UserService.Logout();
             Navigation.NavigateTo("/login", replace: true);
         }
         catch (ApiException ex)
         {
-            subtask.IsCompleted = previous;
+            args.Subtask.IsCompleted = previous;
             Toast.ShowError(ex.Message);
         }
         catch
         {
-            subtask.IsCompleted = previous;
+            args.Subtask.IsCompleted = previous;
             Toast.ShowError("No se pudo actualizar la subtarea.");
         }
         finally
         {
-            busySubtaskIds.Remove(subtask.Id);
+            busySubtaskIds.Remove(args.Subtask.Id);
         }
     }
 
-    private void HandleNewTaskClick()
-    {
-        Toast.ShowInfo("Próximamente: modal para crear nuevas tareas.");
-    }
+    private void HandleNewTaskClick() => isCreateTaskOpen = true;
 
     private bool MatchesFilters(TaskReadDto task)
     {
@@ -711,14 +548,6 @@
         accentFilter = accentFilter == color ? null : color;
     }
 
-    private void ToggleExpand(int taskId)
-    {
-        if (!expandedTaskIds.Remove(taskId))
-        {
-            expandedTaskIds.Add(taskId);
-        }
-    }
-
     private string GetPriorityFilterClass(string? value)
     {
         var isActive = string.Equals(priorityFilter, value, StringComparison.OrdinalIgnoreCase)
@@ -737,31 +566,6 @@
         ? "font-mono text-[10px] font-medium px-1.5 py-0.5 rounded bg-primary-bg text-primary-text cursor-pointer"
         : "font-mono text-[10px] font-medium px-1.5 py-0.5 rounded text-subtext hover:text-ink cursor-pointer";
 
-    private static string FormatShortDate(DateTime? utcDate)
-    {
-        if (!utcDate.HasValue)
-        {
-            return "Sin fecha";
-        }
-
-        return utcDate.Value.ToLocalTime().ToString("d MMM", SpanishCulture);
-    }
-
-    private static string FormatDateRange(DateOnly? start, DateOnly? end)
-    {
-        var startText = start.HasValue ? start.Value.ToString("d MMM", SpanishCulture) : "—";
-        var endText = end.HasValue ? end.Value.ToString("d MMM", SpanishCulture) : "—";
-        return $"{startText} → {endText}";
-    }
-
-    private static string GetProjectStatusPillClass(string? status) => status switch
-    {
-        "En progreso" => "accent-pill-blue",
-        "Completado" => "accent-pill-green",
-        "Archivado" => "accent-pill-neutral border-dashed",
-        _ => "accent-pill-neutral"
-    };
-
     private static string GetAccentDotClass(string? color) => color switch
     {
         "red" => "accent-dot-red",
@@ -771,17 +575,6 @@
         "blue" => "accent-dot-blue",
         "purple" => "accent-dot-purple",
         _ => "accent-dot-neutral"
-    };
-
-    private static string GetAccentPillClass(string? color) => color switch
-    {
-        "red" => "accent-pill-red",
-        "orange" => "accent-pill-orange",
-        "yellow" => "accent-pill-yellow",
-        "green" => "accent-pill-green",
-        "blue" => "accent-pill-blue",
-        "purple" => "accent-pill-purple",
-        _ => "accent-pill-neutral"
     };
 
     private static string GetAccentLabel(string color) => color switch

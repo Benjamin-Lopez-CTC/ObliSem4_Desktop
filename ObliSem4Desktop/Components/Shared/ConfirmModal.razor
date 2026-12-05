@@ -1,0 +1,51 @@
+@* Diálogo de confirmación reutilizable para papelera y borrado permanente *@
+
+@if (IsOpen)
+{
+    <div class="fixed inset-0 z-50 flex items-center justify-center bg-scrim backdrop-blur-[2px] p-4 swiss-backdrop-enter"
+         @onclick="HandleCancelAsync"
+         role="dialog"
+         aria-modal="true"
+         aria-labelledby="confirm-modal-title">
+        <div class="swiss-card swiss-modal-enter w-full max-w-sm p-5 space-y-4" @onclick:stopPropagation>
+            <div class="space-y-1.5">
+                <h2 id="confirm-modal-title" class="text-base font-semibold tracking-tight text-ink">
+                    @Title
+                </h2>
+                <p class="text-xs text-subtext leading-relaxed">
+                    @Message
+                </p>
+            </div>
+
+            <div class="flex items-center justify-end gap-2 pt-2 border-t border-hairline">
+                <button type="button"
+                        disabled="@IsBusy"
+                        @onclick="HandleCancelAsync"
+                        class="rounded-md border border-hairline bg-surface px-3 py-1.5 text-xs font-medium text-subtext hover:border-hairline-strong hover:text-ink transition-colors cursor-pointer disabled:opacity-50">
+                    @CancelText
+                </button>
+                <button type="button"
+                        disabled="@IsBusy"
+                        @onclick="HandleConfirmAsync"
+                        class="rounded-md px-3.5 py-1.5 text-xs font-medium transition-opacity cursor-pointer disabled:opacity-50 @(IsDanger ? "border border-danger-border bg-danger-soft text-danger hover:opacity-85" : "swiss-btn-primary")">
+                    @(IsBusy ? "Procesando..." : ConfirmText)
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool IsOpen { get; set; }
+    [Parameter] public string Title { get; set; } = "Confirmar acción";
+    [Parameter] public string Message { get; set; } = "¿Estás seguro de que querés continuar?";
+    [Parameter] public string ConfirmText { get; set; } = "Confirmar";
+    [Parameter] public string CancelText { get; set; } = "Cancelar";
+    [Parameter] public bool IsDanger { get; set; } = true;
+    [Parameter] public bool IsBusy { get; set; }
+    [Parameter] public EventCallback OnConfirm { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+
+    private Task HandleConfirmAsync() => OnConfirm.InvokeAsync();
+    private Task HandleCancelAsync() => IsBusy ? Task.CompletedTask : OnCancel.InvokeAsync();
+}

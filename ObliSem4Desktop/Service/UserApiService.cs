@@ -78,6 +78,18 @@ namespace ObliSem4Desktop.Service
             _sesion.UpdateTheme(theme);
         }
 
+        // GET: api/users (solo Admin)
+        public async Task<List<UserReadDto>> GetAllAdminAsync()
+        {
+            AttachToken();
+
+            var response = await _http.GetAsync("api/users");
+            await ApiErrorHelper.EnsureSuccessOrThrowAsync(response, "No se pudieron cargar los usuarios.");
+
+            var users = await response.Content.ReadFromJsonAsync<List<UserReadDto>>();
+            return users ?? new List<UserReadDto>();
+        }
+
         // Cerrar sesión local
         public void Logout() => _sesion.Cerrar();
     }

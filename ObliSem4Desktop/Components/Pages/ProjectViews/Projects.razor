@@ -1,0 +1,278 @@
+@page "/projects"
+@rendermode InteractiveServer
+
+@using System.Net
+@using ObliSem4Desktop.DTO.Filters
+@using ObliSem4Desktop.DTO.Projects
+@using ObliSem4Desktop.Service
+
+@inject SesionService Sesion
+@inject ProjectApiService ProjectService
+@inject UserApiService UserService
+@inject ToastService Toast
+@inject NavigationManager Navigation
+
+<PageTitle>Proyectos — Memorias</PageTitle>
+
+<div class="w-full max-w-[1800px] mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-5">
+    <!-- Encabezado -->
+    <header class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-5 border-b border-hairline">
+        <div>
+            <div class="flex items-center gap-2.5">
+                <h1 class="text-xl font-semibold tracking-tight text-ink">Proyectos</h1>
+                <span class="font-mono text-[11px] text-subtext px-2 py-0.5 rounded-full border border-hairline bg-surface">
+                    @projects.Count
+                </span>
+            </div>
+            <p class="text-xs text-subtext mt-1">
+                Organizá tus tareas por proyecto. Hacé clic en el estado para alternarlo o abrí un proyecto para ver sus tareas.
+            </p>
+        </div>
+
+        <button type="button"
+                @onclick="() => isCreateModalOpen = true"
+                class="swiss-btn-primary text-xs px-3.5 py-1.5">
+            + Nuevo proyecto
+        </button>
+    </header>
+
+    <!-- Barra de filtros y ordenamiento (ProjectFilterDto) -->
+    <section class="swiss-card p-3 flex flex-wrap items-center justify-between gap-3" aria-label="Filtros de proyectos">
+        <div class="flex flex-wrap items-center gap-2.5">
+            <input type="search"
+                   @bind="nameFilter"
+                   @bind:event="oninput"
+                   @bind:after="LoadProjectsAsync"
+                   placeholder="Buscar proyecto..."
+                   class="swiss-input w-52 px-3 py-1.5 text-xs" />
+
+            <select @bind="statusFilter"
+                    @bind:after="LoadProjectsAsync"
+                    class="swiss-input px-2.5 py-1.5 text-xs">
+                <option value="">Estado: Todos</option>
+                <option value="Pendiente">Pendiente</option>
+                <option value="En progreso">En progreso</option>
+                <option value="Completado">Completado</option>
+                <option value="Archivado">Archivado</option>
+            </select>
+
+            <select @bind="sortBy"
+                    @bind:after="LoadProjectsAsync"
+                    class="swiss-input px-2.5 py-1.5 text-xs font-mono">
+                <option value="createdAt">Orden: Creación</option>
+                <option value="name">Orden: Nombre</option>
+                <option value="status">Orden: Estado</option>
+                <option value="startDate">Orden: Inicio</option>
+                <option value="endDate">Orden: Fin</option>
+            </select>
+
+            <button type="button"
+                    @onclick="ToggleSortDirectionAsync"
+                    title="@(sortDesc ? "Descendente" : "Ascendente")"
+                    class="rounded-md border border-hairline bg-surface px-2.5 py-1.5 font-mono text-[11px] text-subtext hover:text-ink hover:border-hairline-strong cursor-pointer">
+                @(sortDesc ? "↓ Desc" : "↑ Asc")
+            </button>
+        </div>
+
+        <div class="flex items-center gap-2">
+            <span class="text-[11px] text-subtext">Color</span>
+            <button type="button"
+                    @onclick="() => SetAccentAsync(null)"
+                    class="@(accentFilter == null ? "font-mono text-[10px] font-medium px-1.5 py-0.5 rounded bg-primary-bg text-primary-text cursor-pointer" : "font-mono text-[10px] font-medium px-1.5 py-0.5 rounded text-subtext hover:text-ink cursor-pointer")">
+                Todos
+            </button>
+            @foreach (var color in AllowedAccents)
+            {
+                var isSelected = accentFilter == color;
+                <button type="button"
+                        @onclick="() => SetAccentAsync(color)"
+                        class="h-3.5 w-3.5 rounded-full transition-transform cursor-pointer @GetAccentDotClass(color) @(isSelected ? "scale-125 ring-2 ring-offset-2 ring-ink ring-offset-surface" : "opacity-80 hover:opacity-100 hover:scale-110")">
+                </button>
+            }
+        </div>
+    </section>
+
+    @if (!string.IsNullOrWhiteSpace(errorMessage))
+    {
+        <div class="swiss-alert-danger" role="alert">@errorMessage</div>
+    }
+
+    <!-- Grilla de proyectos -->
+    @if (isLoading)
+    {
+        <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+            @for (var i = 0; i < 4; i++)
+            {
+                <div class="swiss-card p-4 h-40 animate-pulse bg-elevated/40"></div>
+            }
+        </div>
+    }
+    else if (projects.Count == 0)
+    {
+        <div class="rounded-lg border border-dashed border-hairline-strong p-10 text-center font-mono text-xs text-subtext">
+            No hay proyectos para mostrar.
+        </div>
+    }
+    else
+    {
+        <section class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+            @foreach (var project in projects)
+            {
+                <ProjectCard Project="@project"
+                             AllowStatusCycle="true"
+                             OnClick="OpenProjectDetail"
+                             OnCycleStatus="HandleCycleStatusAsync">
+                    <FooterActions>
+                        <button type="button"
+                                @onclick="() => projectToDelete = project"
+                                class="font-mono text-[10px] text-danger hover:underline cursor-pointer">
+                            Papelera
+                        </button>
+                    </FooterActions>
+                </ProjectCard>
+            }
+        </section>
+    }
+</div>
+
+<CreateProjectModal IsOpen="@isCreateModalOpen"
+                    OnClose="() => isCreateModalOpen = false"
+                    OnCreated="async _ => await LoadProjectsAsync()" />
+
+<ConfirmModal IsOpen="@(projectToDelete != null)"
+              Title="Mover proyecto a la papelera"
+              Message="@($"¿Querés mover \"{projectToDelete?.Name}\" a la papelera? Sus tareas seguirán intactas.")"
+              ConfirmText="Mover a papelera"
+              IsDanger="true"
+              IsBusy="@isDeleting"
+              OnConfirm="HandleSoftDeleteAsync"
+              OnCancel="() => projectToDelete = null" />
+
+@code {
+    private static readonly string[] AllowedAccents = ["red", "orange", "yellow", "green", "blue", "purple"];
+    private static readonly string[] StatusCycle = ["Pendiente", "En progreso", "Completado", "Archivado"];
+
+    private List<ProjectReadDTO> projects = new();
+    private string nameFilter = string.Empty;
+    private string statusFilter = string.Empty;
+    private string? accentFilter;
+    private string sortBy = "createdAt";
+    private bool sortDesc = true;
+
+    private bool isLoading = true;
+    private string? errorMessage;
+    private bool isCreateModalOpen;
+    private ProjectReadDTO? projectToDelete;
+    private bool isDeleting;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Sesion.EstaLogueado)
+        {
+            Navigation.NavigateTo("/login", replace: true);
+            return;
+        }
+
+        await LoadProjectsAsync();
+    }
+
+    private async Task LoadProjectsAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            projects = await ProjectService.GetFilteredAsync(new ProjectFilterDto
+            {
+                Name = string.IsNullOrWhiteSpace(nameFilter) ? null : nameFilter.Trim(),
+                Status = string.IsNullOrWhiteSpace(statusFilter) ? null : statusFilter,
+                AccentColor = accentFilter,
+                IsDeleted = false,
+                SortBy = sortBy,
+                SortDesc = sortDesc
+            });
+        }
+        catch (ApiException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            UserService.Logout();
+            Navigation.NavigateTo("/login", replace: true);
+        }
+        catch (ApiException ex) { errorMessage = ex.Message; }
+        catch { errorMessage = "No se pudieron cargar los proyectos."; }
+        finally { isLoading = false; }
+    }
+
+    private async Task HandleSearchKeyDownAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await LoadProjectsAsync();
+    }
+
+    private async Task ToggleSortDirectionAsync()
+    {
+        sortDesc = !sortDesc;
+        await LoadProjectsAsync();
+    }
+
+    private async Task SetAccentAsync(string? color)
+    {
+        accentFilter = accentFilter == color ? null : color;
+        await LoadProjectsAsync();
+    }
+
+    private void OpenProjectDetail(ProjectReadDTO project) =>
+        Navigation.NavigateTo($"/projects/{project.Id}");
+
+    private async Task HandleCycleStatusAsync(ProjectReadDTO project)
+    {
+        var currentIndex = Array.IndexOf(StatusCycle, project.Status);
+        var nextStatus = StatusCycle[(currentIndex + 1) % StatusCycle.Length];
+
+        try
+        {
+            await ProjectService.UpdateStatusAsync(project.Id, nextStatus);
+            project.Status = nextStatus;
+            Toast.ShowSuccess($"Estado actualizado a {nextStatus}.");
+        }
+        catch (ApiException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            UserService.Logout();
+            Navigation.NavigateTo("/login", replace: true);
+        }
+        catch (ApiException ex) { Toast.ShowError(ex.Message); }
+        catch { Toast.ShowError("No se pudo actualizar el estado."); }
+    }
+
+    private async Task HandleSoftDeleteAsync()
+    {
+        if (projectToDelete == null) return;
+
+        isDeleting = true;
+        try
+        {
+            await ProjectService.SoftDeleteAsync(projectToDelete.Id);
+            projectToDelete = null;
+            Toast.ShowSuccess("Proyecto movido a la papelera.");
+            await LoadProjectsAsync();
+        }
+        catch (ApiException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            UserService.Logout();
+            Navigation.NavigateTo("/login", replace: true);
+        }
+        catch (ApiException ex) { Toast.ShowError(ex.Message); }
+        catch { Toast.ShowError("No se pudo mover el proyecto a la papelera."); }
+        finally { isDeleting = false; }
+    }
+
+    private static string GetAccentDotClass(string? color) => color switch
+    {
+        "red" => "accent-dot-red",
+        "orange" => "accent-dot-orange",
+        "yellow" => "accent-dot-yellow",
+        "green" => "accent-dot-green",
+        "blue" => "accent-dot-blue",
+        "purple" => "accent-dot-purple",
+        _ => "accent-dot-neutral"
+    };
+}

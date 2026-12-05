@@ -1,0 +1,235 @@
+@* Tarjeta reutilizable de tarea para Dashboard, Tareas, Detalle de Proyecto, Papelera y Admin *@
+
+@using System.Globalization
+@using ObliSem4Desktop.DTO.Projects
+@using ObliSem4Desktop.DTO.Tasks
+
+<article @onclick="HandleOpenDetailAsync"
+         class="swiss-card swiss-card-interactive p-3.5 @(OnOpenDetail.HasDelegate ? "cursor-pointer" : "") @(IsDone ? "opacity-60" : "") @(TaskItem.IsDeleted ? "border-dashed border-hairline-strong" : "")">
+    <!-- Encabezado: Checkbox + Punto de acento + Título + Prioridad -->
+    <div class="flex items-start gap-2.5">
+        @if (!TaskItem.IsDeleted && OnComplete.HasDelegate)
+        {
+            <button type="button"
+                    disabled="@(IsDone || IsBusy)"
+                    @onclick="HandleCompleteAsync"
+                    @onclick:stopPropagation="true"
+                    title="@(HasZone ? "Completar desde la app móvil (tarea con zona geográfica)" : "Marcar tarea como completada")"
+                    aria-label="Completar tarea"
+                    class="mt-0.5 h-4 w-4 shrink-0 rounded border flex items-center justify-center transition-colors cursor-pointer disabled:cursor-not-allowed @(IsDone ? "border-ink bg-primary-bg text-primary-text" : "border-hairline-strong hover:border-ink")">
+                @if (IsDone)
+                {
+                    <svg class="h-2.5 w-2.5" viewBox="0 0 12 12" fill="none">
+                        <path d="M2.5 6L5 8.5L9.5 3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                }
+            </button>
+        }
+
+        <div class="flex-1 min-w-0">
+            <div class="flex items-start justify-between gap-2">
+                <div class="flex items-center gap-2 min-w-0">
+                    <span class="h-2 w-2 shrink-0 rounded-full @GetAccentDotClass(EffectiveColor)"></span>
+                    <h3 class="text-[13.5px] font-medium leading-snug tracking-tight text-ink truncate @(IsDone ? "line-through text-subtext" : "")"
+                        title="@TaskItem.Title">
+                        @TaskItem.Title
+                    </h3>
+                </div>
+
+                @if (string.Equals(TaskItem.Priority, "high", StringComparison.OrdinalIgnoreCase))
+                {
+                    <span class="shrink-0 inline-flex items-center gap-1 font-mono text-[10px] px-1.5 py-0.5 rounded accent-pill-red">
+                        <span class="h-1.5 w-1.5 rounded-full accent-dot-red"></span>
+                        Alta
+                    </span>
+                }
+                else
+                {
+                    <span class="shrink-0 font-mono text-[10px] text-subtext px-1.5 py-0.5 rounded border border-hairline bg-elevated/60">
+                        Baja
+                    </span>
+                }
+            </div>
+
+            @if (!string.IsNullOrWhiteSpace(TaskItem.Description))
+            {
+                <p class="text-xs text-subtext mt-1 leading-relaxed line-clamp-2">@TaskItem.Description</p>
+            }
+        </div>
+    </div>
+
+    <!-- Metadatos: Fecha, Proyecto, Ubicación, Adjunto, Eliminada -->
+    <div class="flex flex-wrap items-center gap-1.5 mt-3 @(TaskItem.IsDeleted || !OnComplete.HasDelegate ? "" : "pl-6")">
+        <span class="font-mono text-[10.5px] px-1.5 py-0.5 rounded border border-hairline @(IsOverdue && !IsDone ? "text-danger" : "text-subtext")">
+            @FormatShortDate(TaskItem.DueDate)
+        </span>
+
+        @if (Project != null)
+        {
+            <span class="inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded @GetAccentPillClass(EffectiveColor)">
+                @Project.Name
+            </span>
+        }
+        else
+        {
+            <span class="font-mono text-[10.5px] text-subtext/80 px-1.5 py-0.5 rounded border border-dashed border-hairline-strong">
+                Sin proyecto
+            </span>
+        }
+
+        @if (HasZone)
+        {
+            <span class="inline-flex items-center gap-1 font-mono text-[10.5px] text-subtext px-1.5 py-0.5 rounded bg-elevated border border-hairline"
+                  title="Requiere completarse dentro de la zona desde la app móvil">
+                <svg class="h-3 w-3 opacity-75 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
+                    <circle cx="12" cy="10" r="3" />
+                </svg>
+                <span>@(string.IsNullOrWhiteSpace(TaskItem.ZoneAddress) ? "Zona geográfica" : TaskItem.ZoneAddress) (@(TaskItem.ZoneRadiusMeters)m)</span>
+            </span>
+        }
+
+        @if (!string.IsNullOrWhiteSpace(TaskItem.AttachmentName))
+        {
+            <span class="inline-flex items-center gap-1 font-mono text-[10.5px] text-subtext px-1.5 py-0.5 rounded bg-elevated border border-hairline">
+                <svg class="h-3 w-3 opacity-75 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+                </svg>
+                <span class="truncate max-w-[140px]">@TaskItem.AttachmentName</span>
+            </span>
+        }
+
+        @if (TaskItem.IsDeleted)
+        {
+            <span class="font-mono text-[10px] text-subtext px-1.5 py-0.5 rounded border border-dashed border-hairline-strong">
+                Eliminada
+            </span>
+        }
+    </div>
+
+    <!-- Barra de progreso de subtareas -->
+    @if (TaskItem.SubtasksCount > 0)
+    {
+        <div class="mt-3 pt-2.5 @(TaskItem.IsDeleted || !OnComplete.HasDelegate ? "" : "pl-6") border-t border-hairline"
+             @onclick:stopPropagation="true">
+            <button type="button"
+                    @onclick="() => isExpanded = !isExpanded"
+                    class="w-full flex items-center justify-between text-[11px] text-subtext hover:text-ink transition-colors cursor-pointer">
+                <span class="font-mono flex items-center gap-1.5">
+                    <span class="text-[9px]">@(isExpanded ? "▼" : "▶")</span>
+                    <span>Subtareas @TaskItem.CompletedSubtasks/@TaskItem.SubtasksCount</span>
+                </span>
+                <span class="font-mono">@TaskItem.ProgressPercent%</span>
+            </button>
+
+            <div class="mt-1.5 h-1 w-full rounded-full bg-elevated overflow-hidden">
+                <div class="h-full rounded-full transition-all duration-150 @GetAccentDotClass(EffectiveColor)"
+                     style="@($"width: {TaskItem.ProgressPercent}%;")"></div>
+            </div>
+
+            @if (isExpanded)
+            {
+                <ul class="mt-2.5 space-y-1.5 list-none p-0 m-0">
+                    @foreach (var subtask in TaskItem.Subtasks)
+                    {
+                        <li class="flex items-center gap-2 text-xs">
+                            <button type="button"
+                                    disabled="@(TaskItem.IsDeleted || !OnToggleSubtask.HasDelegate)"
+                                    @onclick="() => OnToggleSubtask.InvokeAsync((TaskItem, subtask))"
+                                    aria-label="Cambiar estado de subtarea"
+                                    class="h-3.5 w-3.5 shrink-0 rounded border flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50 @(subtask.IsCompleted ? "border-ink bg-primary-bg text-primary-text" : "border-hairline-strong hover:border-ink")">
+                                @if (subtask.IsCompleted)
+                                {
+                                    <svg class="h-2 w-2" viewBox="0 0 12 12" fill="none">
+                                        <path d="M2.5 6L5 8.5L9.5 3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                                    </svg>
+                                }
+                            </button>
+                            <span class="@(subtask.IsCompleted ? "line-through text-subtext" : "text-ink")">
+                                @subtask.Description
+                            </span>
+                        </li>
+                    }
+                </ul>
+            }
+        </div>
+    }
+
+    <!-- Pie de Admin (CreatorEmail) o acciones personalizadas (Papelera / Admin) -->
+    @if (!string.IsNullOrWhiteSpace(CreatorEmail) || FooterActions != null)
+    {
+        <div class="mt-2.5 pt-2 border-t border-hairline flex items-center justify-between gap-2"
+             @onclick:stopPropagation="true">
+            @if (!string.IsNullOrWhiteSpace(CreatorEmail))
+            {
+                <span class="font-mono text-[11px] text-subtext truncate">
+                    Creador: @CreatorEmail
+                </span>
+            }
+            else
+            {
+                <span></span>
+            }
+
+            @if (FooterActions != null)
+            {
+                <div class="flex items-center gap-2 shrink-0">
+                    @FooterActions
+                </div>
+            }
+        </div>
+    }
+</article>
+
+@code {
+    private static readonly CultureInfo SpanishCulture = CultureInfo.GetCultureInfo("es-ES");
+
+    [Parameter, EditorRequired] public TaskReadDto TaskItem { get; set; } = default!;
+    [Parameter] public ProjectReadDTO? Project { get; set; }
+    [Parameter] public string? CreatorEmail { get; set; }
+    [Parameter] public bool IsOverdue { get; set; }
+    [Parameter] public bool IsBusy { get; set; }
+    [Parameter] public EventCallback<TaskReadDto> OnOpenDetail { get; set; }
+    [Parameter] public EventCallback<TaskReadDto> OnComplete { get; set; }
+    [Parameter] public EventCallback<(TaskReadDto Task, SubtaskReadDto Subtask)> OnToggleSubtask { get; set; }
+    [Parameter] public RenderFragment? FooterActions { get; set; }
+
+    private bool isExpanded;
+
+    private bool IsDone => TaskItem.CompletedAt.HasValue;
+    private bool HasZone => TaskItem.ZoneLatitude.HasValue && TaskItem.ZoneLongitude.HasValue;
+
+    // Si pertenece a un proyecto, hereda el color de acento del proyecto
+    private string? EffectiveColor => Project != null ? Project.AccentColor : TaskItem.AccentColor;
+
+    private Task HandleOpenDetailAsync() =>
+        OnOpenDetail.HasDelegate ? OnOpenDetail.InvokeAsync(TaskItem) : Task.CompletedTask;
+
+    private Task HandleCompleteAsync() =>
+        OnComplete.HasDelegate ? OnComplete.InvokeAsync(TaskItem) : Task.CompletedTask;
+
+    private static string FormatShortDate(DateTime? utcDate) =>
+        utcDate.HasValue ? utcDate.Value.ToLocalTime().ToString("d MMM", SpanishCulture) : "Sin fecha";
+
+    private static string GetAccentDotClass(string? color) => color switch
+    {
+        "red" => "accent-dot-red",
+        "orange" => "accent-dot-orange",
+        "yellow" => "accent-dot-yellow",
+        "green" => "accent-dot-green",
+        "blue" => "accent-dot-blue",
+        "purple" => "accent-dot-purple",
+        _ => "accent-dot-neutral"
+    };
+
+    private static string GetAccentPillClass(string? color) => color switch
+    {
+        "red" => "accent-pill-red",
+        "orange" => "accent-pill-orange",
+        "yellow" => "accent-pill-yellow",
+        "green" => "accent-pill-green",
+        "blue" => "accent-pill-blue",
+        "purple" => "accent-pill-purple",
+        _ => "accent-pill-neutral"
+    };
+}

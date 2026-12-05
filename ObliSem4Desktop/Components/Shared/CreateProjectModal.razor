@@ -1,0 +1,223 @@
+@* Modal para crear un nuevo proyecto (POST /api/projects, solo estados Pendiente y En progreso) *@
+
+@using System.Net
+@using ObliSem4Desktop.DTO.Projects
+@using ObliSem4Desktop.Service
+
+@inject ProjectApiService ProjectService
+@inject UserApiService UserService
+@inject ToastService Toast
+@inject NavigationManager Navigation
+
+@if (IsOpen)
+{
+    <div class="fixed inset-0 z-50 flex items-center justify-center bg-scrim backdrop-blur-[2px] p-4 swiss-backdrop-enter"
+         @onclick="HandleCloseAsync"
+         role="dialog"
+         aria-modal="true"
+         aria-labelledby="create-project-title">
+        <div class="swiss-card swiss-modal-enter w-full max-w-md max-h-[90vh] overflow-y-auto p-5 space-y-4"
+             @onclick:stopPropagation>
+            <header class="flex items-center justify-between pb-3 border-b border-hairline">
+                <div>
+                    <h2 id="create-project-title" class="text-base font-semibold tracking-tight text-ink">
+                        Nuevo proyecto
+                    </h2>
+                    <p class="text-xs text-subtext mt-0.5">
+                        Solo el estado y el color podrán modificarse luego.
+                    </p>
+                </div>
+                <button type="button"
+                        disabled="@isSubmitting"
+                        @onclick="HandleCloseAsync"
+                        aria-label="Cerrar modal"
+                        class="h-7 w-7 rounded-md border border-transparent text-subtext hover:border-hairline hover:bg-elevated hover:text-ink cursor-pointer">
+                    ✕
+                </button>
+            </header>
+
+            @if (!string.IsNullOrWhiteSpace(errorMessage))
+            {
+                <div class="swiss-alert-danger" role="alert">@errorMessage</div>
+            }
+
+            <form @onsubmit="HandleSubmitAsync" @onsubmit:preventDefault class="space-y-4">
+                <!-- Nombre -->
+                <div class="space-y-1">
+                    <label for="project-name" class="block text-xs font-medium text-ink">Nombre *</label>
+                    <input id="project-name"
+                           type="text"
+                           maxlength="100"
+                           required
+                           @bind="name"
+                           placeholder="Ej: Obligatorio Semestre 4"
+                           class="swiss-input w-full px-3 py-2" />
+                </div>
+
+                <!-- Descripción con contador 0 / 500 -->
+                <div class="space-y-1">
+                    <div class="flex items-center justify-between">
+                        <label for="project-desc" class="block text-xs font-medium text-ink">Descripción</label>
+                        <span class="font-mono text-[10px] text-subtext">@description.Length / 500</span>
+                    </div>
+                    <textarea id="project-desc"
+                              rows="3"
+                              maxlength="500"
+                              @bind="description"
+                              @bind:event="oninput"
+                              placeholder="Descripción opcional del proyecto..."
+                              class="swiss-input w-full px-3 py-2 resize-y"></textarea>
+                </div>
+
+                <!-- Estado inicial (solo Pendiente o En progreso) -->
+                <div class="space-y-1">
+                    <span class="block text-xs font-medium text-ink">Estado inicial *</span>
+                    <div class="grid grid-cols-2 gap-1 rounded-md border border-hairline bg-elevated p-1 text-xs font-medium">
+                        <button type="button"
+                                @onclick='() => status = "Pendiente"'
+                                class='@GetStatusBtnClass("Pendiente")'>
+                            Pendiente
+                        </button>
+                        <button type="button"
+                                @onclick='() => status = "En progreso"'
+                                class='@GetStatusBtnClass("En progreso")'>
+                            En progreso
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Fechas inicio y fin -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div class="space-y-1">
+                        <label for="project-start" class="block text-xs font-medium text-ink">Fecha inicio</label>
+                        <input id="project-start"
+                               type="date"
+                               @bind="startDate"
+                               class="swiss-input w-full px-3 py-2 text-xs font-mono" />
+                    </div>
+
+                    <div class="space-y-1">
+                        <label for="project-end" class="block text-xs font-medium text-ink">Fecha fin</label>
+                        <input id="project-end"
+                               type="date"
+                               @bind="endDate"
+                               class="swiss-input w-full px-3 py-2 text-xs font-mono" />
+                    </div>
+                </div>
+
+                <!-- Selector de color (círculo tachado para sin color + 6 acentos) -->
+                <div class="space-y-1.5">
+                    <span class="block text-xs font-medium text-ink">Color de acento</span>
+                    <AccentColorPicker @bind-Value="accentColor" />
+                </div>
+
+                <!-- Acciones -->
+                <div class="flex items-center justify-end gap-2 pt-3 border-t border-hairline">
+                    <button type="button"
+                            disabled="@isSubmitting"
+                            @onclick="HandleCloseAsync"
+                            class="rounded-md border border-hairline bg-surface px-3 py-1.5 text-xs font-medium text-subtext hover:border-hairline-strong hover:text-ink transition-colors cursor-pointer disabled:opacity-50">
+                        Cancelar
+                    </button>
+                    <button type="submit"
+                            disabled="@isSubmitting"
+                            class="swiss-btn-primary text-xs px-4 py-1.5">
+                        @(isSubmitting ? "Creando..." : "Crear proyecto")
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool IsOpen { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback<ProjectReadDTO> OnCreated { get; set; }
+
+    private string name = string.Empty;
+    private string description = string.Empty;
+    private string status = "Pendiente";
+    private DateOnly? startDate;
+    private DateOnly? endDate;
+    private string? accentColor;
+    private string? errorMessage;
+    private bool isSubmitting;
+    private bool wasOpen;
+
+    protected override void OnParametersSet()
+    {
+        if (IsOpen && !wasOpen)
+        {
+            name = string.Empty;
+            description = string.Empty;
+            status = "Pendiente";
+            startDate = null;
+            endDate = null;
+            accentColor = null;
+            errorMessage = null;
+        }
+
+        wasOpen = IsOpen;
+    }
+
+    private async Task HandleSubmitAsync()
+    {
+        errorMessage = null;
+
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            errorMessage = "El nombre es obligatorio.";
+            return;
+        }
+
+        if (startDate.HasValue && endDate.HasValue && endDate.Value < startDate.Value)
+        {
+            errorMessage = "La fecha de fin no puede ser anterior a la fecha de inicio.";
+            return;
+        }
+
+        isSubmitting = true;
+        try
+        {
+            var dto = new ProjectCreateDTO
+            {
+                Name = name.Trim(),
+                Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim(),
+                Status = status,
+                StartDate = startDate,
+                EndDate = endDate,
+                AccentColor = accentColor
+            };
+
+            var created = await ProjectService.CreateAsync(dto);
+            Toast.ShowSuccess("Proyecto creado.");
+            await OnCreated.InvokeAsync(created);
+            await OnClose.InvokeAsync();
+        }
+        catch (ApiException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            UserService.Logout();
+            Navigation.NavigateTo("/login", replace: true);
+        }
+        catch (ApiException ex)
+        {
+            errorMessage = ex.Message;
+        }
+        catch
+        {
+            errorMessage = "No se pudo crear el proyecto.";
+        }
+        finally
+        {
+            isSubmitting = false;
+        }
+    }
+
+    private Task HandleCloseAsync() => isSubmitting ? Task.CompletedTask : OnClose.InvokeAsync();
+
+    private string GetStatusBtnClass(string value) =>
+        status == value
+            ? "py-1.5 rounded bg-surface text-ink border border-hairline cursor-pointer transition-colors"
+            : "py-1.5 rounded text-subtext hover:text-ink border border-transparent cursor-pointer transition-colors";
+}
