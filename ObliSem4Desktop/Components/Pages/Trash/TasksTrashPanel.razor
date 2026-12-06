@@ -1,0 +1,366 @@
+@using System.Net
+@using ObliSem4Desktop.DTO.Filters
+@using ObliSem4Desktop.DTO.Tasks
+@using ObliSem4Desktop.Service
+
+@inject SesionService Sesion
+@inject TaskApiService TaskService
+@inject UserApiService UserService
+@inject ToastService Toast
+@inject NavigationManager Navigation
+
+<div class="space-y-5">
+    <!-- Barra de acción del panel -->
+    <div class="flex items-center justify-end">
+        <button type="button"
+                disabled="@(pagedTasks.Total == 0 || isRestoring)"
+                @onclick="() => isRestoreAllOpen = true"
+                class="inline-flex items-center gap-1.5 rounded-md border border-hairline bg-surface px-3.5 py-1.5 text-xs font-medium text-ink hover:border-hairline-strong hover:bg-elevated transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
+            <svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                <path d="M3 3v5h5" />
+            </svg>
+            <span>Restaurar todas</span>
+        </button>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(errorMessage))
+    {
+        <div class="swiss-alert-danger flex items-center justify-between gap-3" role="alert">
+            <span>@errorMessage</span>
+            <button type="button"
+                    @onclick="LoadTasksAsync"
+                    class="font-mono text-[11px] underline cursor-pointer">
+                Reintentar
+            </button>
+        </div>
+    }
+
+    <!-- Contenido principal -->
+    @if (isLoading)
+    {
+        <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            @for (var i = 0; i < 6; i++)
+            {
+                <div class="swiss-card p-4 h-32 animate-pulse bg-elevated/40"></div>
+            }
+        </div>
+    }
+    else if (pagedTasks.Items.Count == 0)
+    {
+        <!-- Estado vacío -->
+        <section class="rounded-lg border border-dashed border-hairline-strong px-6 py-12 text-center space-y-3" aria-label="Papelera de tareas vacía">
+            <div class="mx-auto flex h-11 w-11 items-center justify-center rounded-full border border-hairline bg-elevated text-subtext">
+                <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M3 6h18" />
+                    <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
+                    <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+                </svg>
+            </div>
+            <div class="space-y-1">
+                <h2 class="text-sm font-semibold tracking-tight text-ink">La papelera está vacía</h2>
+                <p class="font-mono text-xs text-subtext">
+                    No hay tareas eliminadas para mostrar en este momento.
+                </p>
+            </div>
+            <div class="pt-1">
+                <a href="/tasks"
+                   class="inline-flex items-center gap-1.5 rounded-md border border-hairline bg-surface px-3 py-1.5 text-xs font-medium text-ink hover:border-hairline-strong hover:bg-elevated transition-colors no-underline">
+                    <span>Ir a todas las tareas</span>
+                </a>
+            </div>
+        </section>
+    }
+    else
+    {
+        <!-- Tarjetas de tareas eliminadas -->
+        <section class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5 items-start" aria-label="Tareas eliminadas">
+            @foreach (var task in pagedTasks.Items)
+            {
+                var isCompleted = task.CompletedAt.HasValue;
+
+                <article class="swiss-card border-dashed border-hairline-strong p-4 flex flex-col justify-between gap-3">
+                    <div class="space-y-2">
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="flex items-center gap-2 min-w-0">
+                                <span class="h-2 w-2 shrink-0 rounded-full @GetAccentDotClass(task.AccentColor)"></span>
+                                <h2 class="text-[13.5px] font-medium leading-snug tracking-tight text-ink truncate" title="@task.Title">
+                                    @task.Title
+                                </h2>
+                            </div>
+                            <span class="shrink-0 font-mono text-[10.5px] px-2 py-0.5 rounded @(isCompleted ? "bg-primary-bg text-primary-text" : "border border-hairline bg-elevated text-subtext")">
+                                @(isCompleted ? "Completada" : "Pendiente")
+                            </span>
+                        </div>
+
+                        @if (!string.IsNullOrWhiteSpace(task.Description))
+                        {
+                            <p class="text-xs text-subtext leading-relaxed line-clamp-2">
+                                @task.Description
+                            </p>
+                        }
+                        else
+                        {
+                            <p class="font-mono text-[11px] text-muted-text">
+                                Sin descripción
+                            </p>
+                        }
+                    </div>
+
+                    <div class="pt-2.5 border-t border-hairline flex flex-wrap items-center justify-end gap-2">
+                        <button type="button"
+                                disabled="@isRestoring"
+                                @onclick="() => HandleRestoreAsync(task)"
+                                class="inline-flex items-center gap-1.5 rounded-md border border-hairline bg-surface px-2.5 py-1.5 text-xs font-medium text-ink hover:border-hairline-strong hover:bg-elevated transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
+                            <svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                                <path d="M3 3v5h5" />
+                            </svg>
+                            <span>Restaurar</span>
+                        </button>
+                    </div>
+                </article>
+            }
+        </section>
+
+        <!-- Paginación -->
+        <footer class="swiss-card flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-xs">
+            <span class="font-mono text-[11px] text-subtext">
+                Mostrando @StartItem–@EndItem de @pagedTasks.Total
+            </span>
+
+            <div class="flex items-center gap-2">
+                <select @bind="pageSize"
+                        @bind:after="() => GoToPageAsync(1)"
+                        class="swiss-input px-2 py-1 text-[11px] font-mono">
+                    <option value="10">10 / pág</option>
+                    <option value="20">20 / pág</option>
+                    <option value="50">50 / pág</option>
+                </select>
+
+                <button type="button"
+                        disabled="@(currentPage <= 1)"
+                        @onclick="() => GoToPageAsync(currentPage - 1)"
+                        class="rounded border border-hairline bg-surface px-2.5 py-1 text-xs text-ink hover:border-hairline-strong disabled:opacity-40 cursor-pointer">
+                    Anterior
+                </button>
+
+                <span class="font-mono text-[11px] text-subtext px-1">
+                    Página @pagedTasks.Page / @Math.Max(1, pagedTasks.TotalPagina)
+                </span>
+
+                <button type="button"
+                        disabled="@(currentPage >= pagedTasks.TotalPagina)"
+                        @onclick="() => GoToPageAsync(currentPage + 1)"
+                        class="rounded border border-hairline bg-surface px-2.5 py-1 text-xs text-ink hover:border-hairline-strong disabled:opacity-40 cursor-pointer">
+                    Siguiente
+                </button>
+            </div>
+        </footer>
+    }
+</div>
+
+<!-- Confirmación: restaurar todas las tareas -->
+<ConfirmModal IsOpen="@isRestoreAllOpen"
+              Title="Restaurar todas las tareas"
+              Message="@($"¿Querés restaurar las {pagedTasks.Total} tareas de la papelera?")"
+              ConfirmText="Restaurar todas"
+              CancelText="Cancelar"
+              IsDanger="false"
+              IsBusy="@isRestoring"
+              OnConfirm="HandleRestoreAllAsync"
+              OnCancel="() => isRestoreAllOpen = false" />
+
+@code {
+    [Parameter] public EventCallback<int> OnTotalChanged { get; set; }
+
+    private PagedResult<TaskReadDto> pagedTasks = new();
+    private int currentPage = 1;
+    private int pageSize = 10;
+
+    private bool isLoading = true;
+    private bool isRestoring;
+    private string? errorMessage;
+    private bool isRestoreAllOpen;
+
+    private int StartItem => pagedTasks.Total == 0 ? 0 : ((pagedTasks.Page - 1) * pagedTasks.PageSize) + 1;
+    private int EndItem => Math.Min(pagedTasks.Page * pagedTasks.PageSize, pagedTasks.Total);
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Sesion.EstaLogueado)
+        {
+            Navigation.NavigateTo("/login", replace: true);
+            return;
+        }
+
+        await LoadTasksAsync();
+    }
+
+    private async Task LoadTasksAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            pagedTasks = await TaskService.GetAllAsync(
+                projectId: null,
+                title: null,
+                description: null,
+                priority: null,
+                dueDate: null,
+                completedAt: null,
+                isDeleted: true,
+                accentColor: null,
+                createdAt: null,
+                search: null,
+                hasLocation: false,
+                hasAttachment: false,
+                hasSubtasks: false,
+                page: currentPage,
+                pageSize: pageSize
+            );
+
+            await OnTotalChanged.InvokeAsync(pagedTasks.Total);
+        }
+        catch (ApiException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            UserService.Logout();
+            Navigation.NavigateTo("/login", replace: true);
+        }
+        catch (ApiException ex)
+        {
+            errorMessage = ex.Message;
+        }
+        catch
+        {
+            errorMessage = "No se pudieron cargar las tareas eliminadas.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task GoToPageAsync(int page)
+    {
+        currentPage = page;
+        await LoadTasksAsync();
+    }
+
+    private async Task HandleRestoreAsync(TaskReadDto task)
+    {
+        if (isRestoring) return;
+        isRestoring = true;
+
+        try
+        {
+            await TaskService.RestoreAsync(task.Id);
+            Toast.ShowSuccess("Tarea restaurada.");
+
+            await LoadTasksAsync();
+            if (pagedTasks.Items.Count == 0 && currentPage > 1)
+            {
+                currentPage--;
+                await LoadTasksAsync();
+            }
+        }
+        catch (ApiException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            UserService.Logout();
+            Navigation.NavigateTo("/login", replace: true);
+        }
+        catch (ApiException ex) { Toast.ShowError(ex.Message); }
+        catch { Toast.ShowError("No se pudo restaurar la tarea."); }
+        finally { isRestoring = false; }
+    }
+
+    private async Task HandleRestoreAllAsync()
+    {
+        if (isRestoring || pagedTasks.Total == 0) return;
+        isRestoring = true;
+
+        try
+        {
+            // Juntar los IDs de todas las páginas
+            var ids = new List<int>();
+            var page = 1;
+            PagedResult<TaskReadDto> result;
+
+            do
+            {
+                result = await TaskService.GetAllAsync(
+                    projectId: null, title: null, description: null, priority: null,
+                    dueDate: null, completedAt: null, isDeleted: true, accentColor: null,
+                    createdAt: null, search: null,
+                    hasLocation: false, hasAttachment: false, hasSubtasks: false,
+                    page: page, pageSize: 50);
+
+                foreach (var item in result.Items)
+                    ids.Add(item.Id);
+
+                page++;
+            }
+            while (page <= result.TotalPagina);
+
+            // Restaurar una por una
+            var failed = 0;
+            string? firstError = null;
+
+            foreach (var id in ids)
+            {
+                try
+                {
+                    await TaskService.RestoreAsync(id);
+                }
+                catch (ApiException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
+                {
+                    UserService.Logout();
+                    Navigation.NavigateTo("/login", replace: true);
+                    return;
+                }
+                catch (ApiException ex)
+                {
+                    failed++;
+                    if (firstError == null) firstError = ex.Message;
+                }
+                catch
+                {
+                    failed++;
+                }
+            }
+
+            isRestoreAllOpen = false;
+
+            if (failed == 0)
+                Toast.ShowSuccess("Tareas restauradas.");
+            else if (!string.IsNullOrWhiteSpace(firstError))
+                Toast.ShowError($"No se pudieron restaurar {failed} tarea(s). {firstError}");
+            else
+                Toast.ShowError($"No se pudieron restaurar {failed} tarea(s).");
+
+            currentPage = 1;
+            await LoadTasksAsync();
+        }
+        catch (ApiException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            UserService.Logout();
+            Navigation.NavigateTo("/login", replace: true);
+        }
+        catch (ApiException ex) { Toast.ShowError(ex.Message); }
+        catch { Toast.ShowError("No se pudieron restaurar las tareas."); }
+        finally { isRestoring = false; }
+    }
+
+    private static string GetAccentDotClass(string? color) => color switch
+    {
+        "red" => "accent-dot-red",
+        "orange" => "accent-dot-orange",
+        "yellow" => "accent-dot-yellow",
+        "green" => "accent-dot-green",
+        "blue" => "accent-dot-blue",
+        "purple" => "accent-dot-purple",
+        _ => "accent-dot-neutral"
+    };
+}
