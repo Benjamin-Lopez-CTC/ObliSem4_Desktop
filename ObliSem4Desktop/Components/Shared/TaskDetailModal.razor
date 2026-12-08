@@ -211,6 +211,15 @@
                             @(hasZone ? "Completar en app móvil" : "Marcar como completada")
                         </button>
                     }
+                    else
+                    {
+                        <button type="button"
+                                disabled="@isBusy"
+                                @onclick="HandleCompleteTaskAsync"
+                                class="rounded-md border border-hairline bg-surface px-3.5 py-1.5 text-xs font-medium text-ink hover:border-hairline-strong hover:bg-elevated/60 transition-colors cursor-pointer disabled:opacity-50">
+                            Marcar como pendiente
+                        </button>
+                    }
                 }
                 else
                 {
@@ -250,7 +259,8 @@
     {
         if (TaskItem == null) return;
 
-        if (TaskItem.ZoneLatitude.HasValue && TaskItem.ZoneLongitude.HasValue)
+        var wasDone = TaskItem.CompletedAt.HasValue;
+        if (!wasDone && TaskItem.ZoneLatitude.HasValue && TaskItem.ZoneLongitude.HasValue)
         {
             Toast.ShowInfo("Esta tarea tiene zona geográfica y debe completarse desde la app móvil.");
             return;
@@ -260,8 +270,8 @@
         try
         {
             await TaskService.CompleteTaskAsync(TaskItem.Id);
-            TaskItem.CompletedAt = DateTime.UtcNow;
-            Toast.ShowSuccess("Tarea completada.");
+            TaskItem.CompletedAt = wasDone ? null : DateTime.UtcNow;
+            Toast.ShowSuccess(wasDone ? "Tarea marcada como pendiente." : "Tarea completada.");
             await OnChanged.InvokeAsync();
         }
         catch (ApiException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
@@ -275,7 +285,7 @@
         }
         catch
         {
-            Toast.ShowError("No se pudo completar la tarea.");
+            Toast.ShowError(wasDone ? "No se pudo desmarcar la tarea." : "No se pudo completar la tarea.");
         }
         finally
         {

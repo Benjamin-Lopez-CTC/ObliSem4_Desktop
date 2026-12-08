@@ -1,0 +1,190 @@
+/* Estilos aislados de la página Calendario usando exclusivamente tokens semánticos Swiss Precision */
+
+.calendar-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.5rem;
+    align-items: start;
+}
+
+@media (min-width: 1280px) {
+    .calendar-layout {
+        grid-template-columns: minmax(0, 2fr) minmax(320px, 1fr);
+    }
+
+    .calendar-side-panel {
+        position: sticky;
+        top: 1.5rem;
+    }
+}
+
+.calendar-nav-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: var(--radius-control);
+    border: 1px solid var(--border-hairline);
+    background-color: var(--bg-elevated);
+    color: var(--text-ink);
+    cursor: pointer;
+    transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.calendar-nav-btn:hover {
+    border-color: var(--border-strong);
+}
+
+.calendar-weekdays,
+.calendar-week-row {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 0.375rem;
+}
+
+.calendar-day-cell {
+    min-height: 5.5rem;
+    width: 100%;
+    border-radius: var(--radius-card);
+    border: 1px solid var(--border-hairline);
+    background-color: var(--bg-surface);
+    color: var(--text-ink);
+    padding: 0.5rem;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 120ms ease, background-color 120ms ease, opacity 120ms ease;
+}
+
+.calendar-day-cell:hover {
+    border-color: var(--border-strong);
+    background-color: color-mix(in srgb, var(--bg-elevated) 45%, var(--bg-surface));
+}
+
+.calendar-day-cell-today {
+    border-color: var(--text-ink);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--text-ink) 18%, transparent);
+}
+
+.calendar-day-cell-outside {
+    background-color: color-mix(in srgb, var(--bg-canvas) 60%, transparent);
+    border-color: transparent;
+    color: var(--text-muted);
+    opacity: 0.52;
+}
+
+.calendar-day-cell-outside:hover {
+    opacity: 0.85;
+    border-color: var(--border-hairline);
+}
+
+.calendar-day-cell-selected {
+    background-color: var(--btn-primary-bg);
+    color: var(--btn-primary-text);
+    border-color: var(--btn-primary-bg);
+    opacity: 1;
+}
+
+.calendar-day-cell-selected:hover {
+    background-color: var(--btn-primary-bg);
+    border-color: var(--btn-primary-bg);
+    opacity: 0.94;
+}
+
+.calendar-today-tag {
+    font-family: var(--font-mono);
+    font-size: 0.5625rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-subtext);
+}
+
+.calendar-day-cell-selected .calendar-today-tag {
+    color: var(--btn-primary-text);
+    opacity: 0.8;
+}
+
+.calendar-day-count {
+    font-family: var(--font-mono);
+    font-size: 0.625rem;
+    line-height: 1.25;
+    padding: 0 0.25rem;
+    border-radius: var(--radius-badge);
+    background-color: var(--bg-elevated);
+    color: var(--text-subtext);
+    border: 1px solid var(--border-hairline);
+}
+
+.calendar-day-cell-selected .calendar-day-count {
+    background-color: color-mix(in srgb, var(--btn-primary-text) 16%, transparent);
+    color: var(--btn-primary-text);
+    border-color: transparent;
+}
+
+.calendar-task-title {
+    font-size: 0.65625rem;
+    line-height: 1.25;
+    color: var(--text-ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.calendar-day-cell-selected .calendar-task-title {
+    color: var(--btn-primary-text);
+    opacity: 0.92;
+}
+
+.calendar-task-title-done {
+    text-decoration: line-through;
+    opacity: 0.55;
+}
+
+.calendar-extra-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.25rem;
+    padding-top: 0.125rem;
+}
+
+.calendar-extra-dots {
+    display: flex;
+    align-items: center;
+    gap: 0.1875rem;
+}
+
+.calendar-extra-label {
+    font-family: var(--font-mono);
+    font-size: 0.59375rem;
+    color: var(--text-subtext);
+}
+
+.calendar-day-cell-selected .calendar-extra-label {
+    color: var(--btn-primary-text);
+    opacity: 0.8;
+}
+
+.calendar-dot-selected {
+    background-color: var(--btn-primary-text);
+}
+
+.calendar-dot-danger {
+    background-color: var(--danger);
+}
+
+.calendar-day-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding-bottom: 0.625rem;
+    border-bottom: 1px solid var(--border-hairline);
+}
+
+.calendar-skeleton {
+    height: 6rem;
+}

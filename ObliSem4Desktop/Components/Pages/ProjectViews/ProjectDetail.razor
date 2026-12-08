@@ -350,7 +350,8 @@
 
     private async Task HandleCompleteTaskAsync(TaskReadDto task)
     {
-        if (task.ZoneLatitude.HasValue && task.ZoneLongitude.HasValue)
+        var wasDone = task.CompletedAt.HasValue;
+        if (!wasDone && task.ZoneLatitude.HasValue && task.ZoneLongitude.HasValue)
         {
             Toast.ShowInfo("Esta tarea tiene zona geográfica y debe completarse desde la app móvil.");
             return;
@@ -359,7 +360,8 @@
         try
         {
             await TaskService.CompleteTaskAsync(task.Id);
-            Toast.ShowSuccess("Tarea completada.");
+            Sesion.NotifyProjectsChanged();
+            Toast.ShowSuccess(wasDone ? "Tarea marcada como pendiente." : "Tarea completada.");
             await LoadAllAsync();
         }
         catch (ApiException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
@@ -368,7 +370,7 @@
             Navigation.NavigateTo("/login", replace: true);
         }
         catch (ApiException ex) { Toast.ShowError(ex.Message); }
-        catch { Toast.ShowError("No se pudo completar la tarea."); }
+        catch { Toast.ShowError(wasDone ? "No se pudo desmarcar la tarea." : "No se pudo completar la tarea."); }
     }
 
     private async Task HandleToggleSubtaskAsync((TaskReadDto Task, SubtaskReadDto Subtask) args)

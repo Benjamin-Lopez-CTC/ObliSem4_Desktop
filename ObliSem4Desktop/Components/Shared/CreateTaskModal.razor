@@ -224,6 +224,7 @@
     [Parameter] public bool IsOpen { get; set; }
     [Parameter] public List<ProjectReadDTO> Projects { get; set; } = new();
     [Parameter] public int? DefaultProjectId { get; set; }
+    [Parameter] public DateTime? DefaultDueDateLocal { get; set; }
     [Parameter] public EventCallback OnClose { get; set; }
     [Parameter] public EventCallback<TaskReadDto> OnCreated { get; set; }
 
@@ -260,7 +261,7 @@
         priority = "low";
         selectedProjectIdText = DefaultProjectId?.ToString() ?? string.Empty;
         accentColor = null;
-        dueDateLocal = null;
+        dueDateLocal = DefaultDueDateLocal;
         enableSubtasks = false;
         subtasksRaw = string.Empty;
         selectedFile = null;

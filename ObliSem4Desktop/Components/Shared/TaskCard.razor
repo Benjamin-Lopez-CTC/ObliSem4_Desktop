@@ -11,12 +11,12 @@
         @if (!TaskItem.IsDeleted && OnComplete.HasDelegate)
         {
             <button type="button"
-                    disabled="@(IsDone || IsBusy)"
+                    disabled="@IsBusy"
                     @onclick="HandleCompleteAsync"
                     @onclick:stopPropagation="true"
-                    title="@(HasZone ? "Completar desde la app móvil (tarea con zona geográfica)" : "Marcar tarea como completada")"
-                    aria-label="Completar tarea"
-                    class="mt-0.5 h-4 w-4 shrink-0 rounded border flex items-center justify-center transition-colors cursor-pointer disabled:cursor-not-allowed @(IsDone ? "border-ink bg-primary-bg text-primary-text" : "border-hairline-strong hover:border-ink")">
+                    title="@(HasZone && !IsDone ? "Completar desde la app móvil (tarea con zona geográfica)" : IsDone ? "Marcar tarea como pendiente" : "Marcar tarea como completada")"
+                    aria-label="@(IsDone ? "Marcar tarea como pendiente" : "Marcar tarea como completada")"
+                    class="mt-0.5 h-4 w-4 shrink-0 rounded border flex items-center justify-center transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 @(IsDone ? "border-ink bg-primary-bg text-primary-text hover:opacity-80" : "border-hairline-strong hover:border-ink")">
                 @if (IsDone)
                 {
                     <svg class="h-2.5 w-2.5" viewBox="0 0 12 12" fill="none">

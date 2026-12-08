@@ -1,0 +1,705 @@
+@page "/calendar"
+@rendermode InteractiveServer
+
+@using System.Globalization
+@using System.Net
+@using ObliSem4Desktop.DTO.Filters
+@using ObliSem4Desktop.DTO.Projects
+@using ObliSem4Desktop.DTO.Tasks
+@using ObliSem4Desktop.Service
+
+@inject SesionService Sesion
+@inject TaskApiService TaskService
+@inject ProjectApiService ProjectService
+@inject SubtaskApiService SubtaskService
+@inject UserApiService UserService
+@inject ToastService Toast
+@inject NavigationManager Navigation
+
+<PageTitle>Calendario — Memorias</PageTitle>
+
+<div class="w-full max-w-[1800px] mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-5">
+    <!-- Encabezado superior -->
+    <header class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-5 border-b border-hairline">
+        <div>
+            <div class="flex items-center gap-2.5">
+                <h1 class="text-xl font-semibold tracking-tight text-ink">Calendario</h1>
+                <span class="font-mono text-[11px] text-subtext px-2 py-0.5 rounded-full border border-hairline bg-surface">
+                    @CurrentMonthTaskCount @(CurrentMonthTaskCount == 1 ? "tarea" : "tareas") en @MonthsEs[viewMonth - 1]
+                </span>
+            </div>
+            <p class="text-xs text-subtext mt-1">
+                Visualizá tus tareas por fecha límite.
+            </p>
+        </div>
+
+        <div class="flex items-center gap-2.5">
+            <button type="button"
+                    @onclick="LoadDataAsync"
+                    disabled="@isLoading"
+                    title="Actualizar calendario"
+                    class="inline-flex items-center gap-1.5 rounded-md border border-hairline bg-surface px-3 py-1.5 text-xs font-medium text-subtext hover:border-hairline-strong hover:text-ink transition-colors cursor-pointer disabled:opacity-50">
+                <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+                    <path d="M21 3v6h-6" />
+                </svg>
+                <span>Actualizar</span>
+            </button>
+
+            <button type="button"
+                    @onclick="GoToToday"
+                    class="rounded-md border border-hairline bg-surface px-3 py-1.5 font-mono text-xs font-medium text-ink hover:border-hairline-strong hover:bg-elevated/60 transition-colors cursor-pointer">
+                Hoy
+            </button>
+        </div>
+    </header>
+
+    @if (!string.IsNullOrWhiteSpace(errorMessage))
+    {
+        <div class="swiss-alert-danger flex items-center justify-between gap-3" role="alert">
+            <span>@errorMessage</span>
+            <button type="button"
+                    @onclick="LoadDataAsync"
+                    class="font-mono text-[11px] underline cursor-pointer">
+                Reintentar
+            </button>
+        </div>
+    }
+
+    <!-- Diseño de escritorio: grilla mensual a la izquierda y panel del día seleccionado a la derecha -->
+    <div class="calendar-layout">
+        <!-- Tarjeta del calendario mensual -->
+        <section class="swiss-card p-5 space-y-4" aria-label="Calendario mensual">
+            <!-- Navegación de mes -->
+            <div class="flex items-center justify-between gap-3">
+                <button type="button"
+                        @onclick="GoToPrevMonth"
+                        title="Mes anterior"
+                        aria-label="Mes anterior"
+                        class="calendar-nav-btn">
+                    <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M15 18l-6-6 6-6" />
+                    </svg>
+                </button>
+
+                <div class="text-center">
+                    <h2 class="text-base font-semibold tracking-tight text-ink">
+                        @MonthsEs[viewMonth - 1] @viewYear
+                    </h2>
+                </div>
+
+                <button type="button"
+                        @onclick="GoToNextMonth"
+                        title="Mes siguiente"
+                        aria-label="Mes siguiente"
+                        class="calendar-nav-btn">
+                    <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M9 18l6-6-6-6" />
+                    </svg>
+                </button>
+            </div>
+
+            <!-- Días de la semana (Lun..Dom) -->
+            <div class="calendar-weekdays">
+                @foreach (var weekday in Weekdays)
+                {
+                    <div class="py-1 text-center font-mono text-[11px] font-medium uppercase tracking-wider text-subtext">
+                        @weekday
+                    </div>
+                }
+            </div>
+
+            <!-- Grilla de días agrupada por semanas de 7 columnas -->
+            <div class="space-y-1.5">
+                @foreach (var week in Weeks)
+                {
+                    <div class="calendar-week-row">
+                        @foreach (var cell in week)
+                        {
+                            var dayTasks = tasksByDay.TryGetValue(cell.Key, out var list) ? list : EmptyTaskList;
+                            var isSelected = cell.Key == selectedKey;
+                            var isToday = cell.Key == todayKey;
+
+                            <button type="button"
+                                    @onclick="() => SelectCell(cell)"
+                                    aria-pressed="@isSelected"
+                                    aria-label="@($"{cell.Date:d MMMM yyyy}, {dayTasks.Count} tareas")"
+                                    class="@GetDayCellClass(cell, isSelected, isToday)">
+                                <!-- Número del día + contador -->
+                                <div class="w-full flex items-center justify-between gap-1">
+                                    <span class="inline-flex items-center gap-1 font-mono text-xs font-medium">
+                                        <span>@cell.Date.Day</span>
+                                        @if (isToday)
+                                        {
+                                            <span class="calendar-today-tag">Hoy</span>
+                                        }
+                                    </span>
+
+                                    @if (dayTasks.Count > 0)
+                                    {
+                                        <span class="calendar-day-count">
+                                            @dayTasks.Count
+                                        </span>
+                                    }
+                                </div>
+
+                                <!-- Vista previa compacta de tareas y puntos indicadores -->
+                                @if (dayTasks.Count > 0)
+                                {
+                                    <div class="w-full space-y-1 mt-1.5">
+                                        @foreach (var task in dayTasks.Take(2))
+                                        {
+                                            var isDone = task.CompletedAt.HasValue;
+                                            <div class="flex items-center gap-1.5 min-w-0">
+                                                <span class="h-1.5 w-1.5 shrink-0 rounded-full @GetCalendarDotClass(task, isSelected)"></span>
+                                                <span class="calendar-task-title @(isDone ? "calendar-task-title-done" : "")">
+                                                    @task.Title
+                                                </span>
+                                            </div>
+                                        }
+
+                                        @if (dayTasks.Count > 2)
+                                        {
+                                            <div class="calendar-extra-row">
+                                                <div class="calendar-extra-dots">
+                                                    @foreach (var extra in dayTasks.Skip(2).Take(3))
+                                                    {
+                                                        <span class="h-1.5 w-1.5 rounded-full @GetCalendarDotClass(extra, isSelected)"></span>
+                                                    }
+                                                </div>
+                                                <span class="calendar-extra-label">
+                                                    +@(dayTasks.Count - 2) más
+                                                </span>
+                                            </div>
+                                        }
+                                    </div>
+                                }
+                            </button>
+                        }
+                    </div>
+                }
+            </div>
+        </section>
+
+        <!-- Panel lateral de tareas del día seleccionado -->
+        <aside class="calendar-side-panel space-y-3" aria-label="Tareas del día seleccionado">
+            <div class="calendar-day-header">
+                <div class="flex items-center gap-2 min-w-0">
+                    <h2 class="text-sm font-semibold tracking-tight text-ink truncate">
+                        @FormatSelectedHeading(selectedKey)
+                    </h2>
+                    <span class="shrink-0 font-mono text-[11px] text-subtext px-1.5 py-0.5 rounded bg-surface border border-hairline">
+                        @SelectedTasks.Count
+                    </span>
+                </div>
+
+                <button type="button"
+                        @onclick="() => isCreateTaskOpen = true"
+                        class="shrink-0 swiss-btn-primary text-xs px-3 py-1.5">
+                    + Nueva tarea
+                </button>
+            </div>
+
+            @if (isLoading && tasks.Count == 0)
+            {
+                <div class="space-y-2.5">
+                    @for (var i = 0; i < 3; i++)
+                    {
+                        <div class="swiss-card p-4 calendar-skeleton animate-pulse bg-elevated/40"></div>
+                    }
+                </div>
+            }
+            else if (SelectedTasks.Count == 0)
+            {
+                <div class="rounded-lg border border-dashed border-hairline-strong p-6 flex flex-col items-center justify-center gap-2 text-center">
+                    <svg class="h-5 w-5 text-muted-text" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="3" y="4" width="18" height="18" rx="2" />
+                        <line x1="16" y1="2" x2="16" y2="6" />
+                        <line x1="8" y1="2" x2="8" y2="6" />
+                        <line x1="3" y1="10" x2="21" y2="10" />
+                        <line x1="9.5" y1="14.5" x2="14.5" y2="19.5" />
+                        <line x1="14.5" y1="14.5" x2="9.5" y2="19.5" />
+                    </svg>
+                    <p class="font-mono text-xs text-subtext">
+                        Sin tareas para este día
+                    </p>
+                </div>
+            }
+            else
+            {
+                <div class="space-y-2.5">
+                    @foreach (var task in SelectedTasks)
+                    {
+                        var project = task.IdProject.HasValue && projectsById.TryGetValue(task.IdProject.Value, out var p) ? p : null;
+
+                        <TaskCard TaskItem="@task"
+                                  Project="@project"
+                                  IsOverdue="@IsTaskOverdue(task)"
+                                  IsBusy="@busyTaskIds.Contains(task.Id)"
+                                  OnOpenDetail="t => selectedTask = t"
+                                  OnComplete="HandleCompleteTaskAsync"
+                                  OnToggleSubtask="HandleToggleSubtaskAsync" />
+                    }
+                </div>
+            }
+        </aside>
+    </div>
+</div>
+
+<CreateTaskModal IsOpen="@isCreateTaskOpen"
+                 Projects="@projects"
+                 DefaultDueDateLocal="@SelectedDefaultDueDateLocal"
+                 OnClose="() => isCreateTaskOpen = false"
+                 OnCreated="HandleTaskCreatedAsync" />
+
+<TaskDetailModal TaskItem="@selectedTask"
+                 Project="@GetSelectedTaskProject()"
+                 OnClose="() => selectedTask = null"
+                 OnChanged="HandleTaskChangedAsync" />
+
+@code {
+    private static readonly string[] Weekdays = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
+    private static readonly string[] MonthsEs =
+    [
+        "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
+        "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"
+    ];
+    private static readonly CultureInfo SpanishCulture = CultureInfo.GetCultureInfo("es-ES");
+    private static readonly List<TaskReadDto> EmptyTaskList = new();
+
+    private sealed record CalendarCell(DateTime Date, string Key, bool InCurrentMonth);
+
+    private readonly DateTime today = DateTime.Today;
+    private string todayKey = string.Empty;
+
+    private int viewYear;
+    private int viewMonth;
+    private string selectedKey = string.Empty;
+
+    private List<TaskReadDto> tasks = new();
+    private List<ProjectReadDTO> projects = new();
+    private Dictionary<int, ProjectReadDTO> projectsById = new();
+    private Dictionary<string, List<TaskReadDto>> tasksByDay = new();
+
+    private bool isLoading = true;
+    private string? errorMessage;
+    private bool isCreateTaskOpen;
+    private TaskReadDto? selectedTask;
+
+    private readonly HashSet<int> busyTaskIds = new();
+    private readonly HashSet<int> busySubtaskIds = new();
+
+    private List<List<CalendarCell>> Weeks => BuildWeeks(viewYear, viewMonth);
+
+    private List<TaskReadDto> SelectedTasks =>
+        tasksByDay.TryGetValue(selectedKey, out var list) ? list : EmptyTaskList;
+
+    private int CurrentMonthTaskCount =>
+        tasks.Count(t => t.DueDate.HasValue
+            && t.DueDate.Value.ToLocalTime().Year == viewYear
+            && t.DueDate.Value.ToLocalTime().Month == viewMonth);
+
+    // Fecha preseleccionada (18:00 local, o 23:59 si es hoy y ya pasaron las 18:00) al crear tarea desde el calendario
+    private DateTime? SelectedDefaultDueDateLocal
+    {
+        get
+        {
+            if (!DateTime.TryParseExact(selectedKey, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
+            {
+                return null;
+            }
+
+            var candidate = new DateTime(date.Year, date.Month, date.Day, 18, 0, 0, DateTimeKind.Local);
+            if (selectedKey == todayKey && candidate < DateTime.Now)
+            {
+                return new DateTime(date.Year, date.Month, date.Day, 23, 59, 0, DateTimeKind.Local);
+            }
+
+            return candidate;
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        todayKey = ToDateOnlyKey(today);
+        viewYear = today.Year;
+        viewMonth = today.Month;
+        selectedKey = todayKey;
+
+        if (!Sesion.EstaLogueado)
+        {
+            Navigation.NavigateTo("/login", replace: true);
+            return;
+        }
+
+        await LoadDataAsync();
+    }
+
+    private async Task LoadDataAsync()
+    {
+        if (!Sesion.EstaLogueado)
+        {
+            return;
+        }
+
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            var firstPageTask = TaskService.GetAllAsync(
+                projectId: null,
+                title: null,
+                description: null,
+                priority: null,
+                dueDate: null,
+                completedAt: null,
+                isDeleted: false,
+                accentColor: null,
+                createdAt: null,
+                search: null,
+                hasLocation: false,
+                hasAttachment: false,
+                hasSubtasks: false,
+                page: 1,
+                pageSize: 100);
+
+            var projectsTask = ProjectService.GetAllAsync(isDeleted: false);
+
+            await Task.WhenAll(firstPageTask, projectsTask);
+
+            var firstPage = firstPageTask.Result;
+            var allTasks = new List<TaskReadDto>(firstPage.Items);
+
+            if (firstPage.TotalPagina > 1)
+            {
+                var extraRequests = new List<Task<PagedResult<TaskReadDto>>>();
+                for (var p = 2; p <= firstPage.TotalPagina; p++)
+                {
+                    extraRequests.Add(TaskService.GetAllAsync(
+                        projectId: null,
+                        title: null,
+                        description: null,
+                        priority: null,
+                        dueDate: null,
+                        completedAt: null,
+                        isDeleted: false,
+                        accentColor: null,
+                        createdAt: null,
+                        search: null,
+                        hasLocation: false,
+                        hasAttachment: false,
+                        hasSubtasks: false,
+                        page: p,
+                        pageSize: 100));
+                }
+
+                var extraPages = await Task.WhenAll(extraRequests);
+                foreach (var pageResult in extraPages)
+                {
+                    allTasks.AddRange(pageResult.Items);
+                }
+            }
+
+            tasks = allTasks;
+            projects = projectsTask.Result;
+            projectsById = projects.ToDictionary(p => p.Id);
+            RebuildTasksByDay();
+
+            // Mantener sincronizada la tarea abierta en el modal de detalle si sigue existiendo
+            if (selectedTask != null)
+            {
+                selectedTask = tasks.FirstOrDefault(t => t.Id == selectedTask.Id);
+            }
+        }
+        catch (ApiException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            UserService.Logout();
+            Navigation.NavigateTo("/login", replace: true);
+        }
+        catch (ApiException ex)
+        {
+            errorMessage = ex.Message;
+        }
+        catch
+        {
+            errorMessage = "No se pudo cargar el calendario.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void RebuildTasksByDay()
+    {
+        var grouped = new Dictionary<string, List<TaskReadDto>>(StringComparer.Ordinal);
+        foreach (var task in tasks)
+        {
+            if (!task.DueDate.HasValue)
+            {
+                continue;
+            }
+
+            var key = ToDateOnlyKey(task.DueDate.Value.ToLocalTime());
+            if (!grouped.TryGetValue(key, out var list))
+            {
+                list = new List<TaskReadDto>();
+                grouped[key] = list;
+            }
+
+            list.Add(task);
+        }
+
+        tasksByDay = grouped;
+    }
+
+    private static List<List<CalendarCell>> BuildWeeks(int year, int month)
+    {
+        var firstDay = new DateTime(year, month, 1);
+        // Convierte domingo=0..sábado=6 a lunes=0..domingo=6
+        var startOffset = ((int)firstDay.DayOfWeek + 6) % 7;
+        var daysInMonth = DateTime.DaysInMonth(year, month);
+        var totalCells = (int)Math.Ceiling((startOffset + daysInMonth) / 7.0) * 7;
+
+        var startDate = firstDay.AddDays(-startOffset);
+        var cells = new List<CalendarCell>(totalCells);
+
+        for (var i = 0; i < totalCells; i++)
+        {
+            var date = startDate.AddDays(i);
+            cells.Add(new CalendarCell(
+                Date: date,
+                Key: ToDateOnlyKey(date),
+                InCurrentMonth: date.Month == month && date.Year == year));
+        }
+
+        // Divide las celdas en filas exactas de 7 columnas (Lun..Dom)
+        var weeks = new List<List<CalendarCell>>(totalCells / 7);
+        for (var i = 0; i < cells.Count; i += 7)
+        {
+            weeks.Add(cells.GetRange(i, 7));
+        }
+
+        return weeks;
+    }
+
+    private void SelectCell(CalendarCell cell)
+    {
+        selectedKey = cell.Key;
+        if (!cell.InCurrentMonth)
+        {
+            viewYear = cell.Date.Year;
+            viewMonth = cell.Date.Month;
+        }
+    }
+
+    private void GoToPrevMonth()
+    {
+        if (viewMonth == 1)
+        {
+            viewMonth = 12;
+            viewYear--;
+        }
+        else
+        {
+            viewMonth--;
+        }
+    }
+
+    private void GoToNextMonth()
+    {
+        if (viewMonth == 12)
+        {
+            viewMonth = 1;
+            viewYear++;
+        }
+        else
+        {
+            viewMonth++;
+        }
+    }
+
+    private void GoToToday()
+    {
+        viewYear = today.Year;
+        viewMonth = today.Month;
+        selectedKey = todayKey;
+    }
+
+    private ProjectReadDTO? GetSelectedTaskProject() =>
+        selectedTask?.IdProject is int pid && projectsById.TryGetValue(pid, out var project) ? project : null;
+
+    private async Task HandleTaskCreatedAsync(TaskReadDto created)
+    {
+        if (created.IdProject.HasValue)
+        {
+            Sesion.NotifyProjectsChanged();
+        }
+
+        await LoadDataAsync();
+    }
+
+    private async Task HandleTaskChangedAsync()
+    {
+        if (selectedTask?.IdProject.HasValue == true)
+        {
+            Sesion.NotifyProjectsChanged();
+        }
+
+        await LoadDataAsync();
+    }
+
+    private async Task HandleCompleteTaskAsync(TaskReadDto task)
+    {
+        var wasDone = task.CompletedAt.HasValue;
+        if (!wasDone && task.ZoneLatitude.HasValue && task.ZoneLongitude.HasValue)
+        {
+            Toast.ShowInfo("Esta tarea tiene zona geográfica y debe completarse desde la app móvil.");
+            return;
+        }
+
+        if (!busyTaskIds.Add(task.Id))
+        {
+            return;
+        }
+
+        try
+        {
+            await TaskService.CompleteTaskAsync(task.Id);
+            if (task.IdProject.HasValue)
+            {
+                Sesion.NotifyProjectsChanged();
+            }
+
+            Toast.ShowSuccess(wasDone ? "Tarea marcada como pendiente." : "Tarea completada.");
+            await LoadDataAsync();
+        }
+        catch (ApiException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            UserService.Logout();
+            Navigation.NavigateTo("/login", replace: true);
+        }
+        catch (ApiException ex)
+        {
+            Toast.ShowError(ex.Message);
+        }
+        catch
+        {
+            Toast.ShowError(wasDone ? "No se pudo desmarcar la tarea." : "No se pudo completar la tarea.");
+        }
+        finally
+        {
+            busyTaskIds.Remove(task.Id);
+        }
+    }
+
+    private async Task HandleToggleSubtaskAsync((TaskReadDto Task, SubtaskReadDto Subtask) args)
+    {
+        if (!busySubtaskIds.Add(args.Subtask.Id))
+        {
+            return;
+        }
+
+        var previous = args.Subtask.IsCompleted;
+        args.Subtask.IsCompleted = !previous;
+
+        try
+        {
+            await SubtaskService.ToggleAsync(args.Task.Id, args.Subtask.Id);
+        }
+        catch (ApiException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            args.Subtask.IsCompleted = previous;
+            UserService.Logout();
+            Navigation.NavigateTo("/login", replace: true);
+        }
+        catch (ApiException ex)
+        {
+            args.Subtask.IsCompleted = previous;
+            Toast.ShowError(ex.Message);
+        }
+        catch
+        {
+            args.Subtask.IsCompleted = previous;
+            Toast.ShowError("No se pudo actualizar la subtarea.");
+        }
+        finally
+        {
+            busySubtaskIds.Remove(args.Subtask.Id);
+        }
+    }
+
+    private static string ToDateOnlyKey(DateTime date) =>
+        date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    private static string FormatSelectedHeading(string dateKey)
+    {
+        if (!DateTime.TryParseExact(dateKey, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var local))
+        {
+            return dateKey;
+        }
+
+        var raw = local.ToString("dddd, d 'de' MMMM", SpanishCulture);
+        return string.IsNullOrEmpty(raw)
+            ? dateKey
+            : char.ToUpper(raw[0], SpanishCulture) + raw[1..];
+    }
+
+    private static bool IsTaskOverdue(TaskReadDto task) =>
+        !task.CompletedAt.HasValue
+        && task.DueDate.HasValue
+        && task.DueDate.Value.ToUniversalTime() < DateTime.UtcNow;
+
+    private string? GetEffectiveAccentColor(TaskReadDto task) =>
+        task.IdProject.HasValue && projectsById.TryGetValue(task.IdProject.Value, out var project)
+            ? project.AccentColor
+            : task.AccentColor;
+
+    private string GetCalendarDotClass(TaskReadDto task, bool isSelected)
+    {
+        if (isSelected)
+        {
+            return "calendar-dot-selected";
+        }
+
+        var effColor = GetEffectiveAccentColor(task);
+        if (IsTaskOverdue(task) && string.IsNullOrWhiteSpace(effColor))
+        {
+            return "calendar-dot-danger";
+        }
+
+        return GetAccentDotClass(effColor);
+    }
+
+    private static string GetDayCellClass(CalendarCell cell, bool isSelected, bool isToday)
+    {
+        if (isSelected)
+        {
+            return "calendar-day-cell calendar-day-cell-selected";
+        }
+
+        if (isToday)
+        {
+            return "calendar-day-cell calendar-day-cell-today";
+        }
+
+        if (cell.InCurrentMonth)
+        {
+            return "calendar-day-cell";
+        }
+
+        return "calendar-day-cell calendar-day-cell-outside";
+    }
+
+    private static string GetAccentDotClass(string? color) => color switch
+    {
+        "red" => "accent-dot-red",
+        "orange" => "accent-dot-orange",
+        "yellow" => "accent-dot-yellow",
+        "green" => "accent-dot-green",
+        "blue" => "accent-dot-blue",
+        "purple" => "accent-dot-purple",
+        _ => "accent-dot-neutral"
+    };
+}
