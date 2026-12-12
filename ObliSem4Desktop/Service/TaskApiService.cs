@@ -153,7 +153,9 @@ namespace ObliSem4Desktop.Service
             bool hasAttachment,
             bool hasSubtasks,
             int page,
-            int pageSize)
+            int pageSize,
+            string? sortBy = null,
+            bool sortDesc = false)
         {
             PonerToken();
 
@@ -162,11 +164,54 @@ namespace ObliSem4Desktop.Service
                 null, isDeleted, accentColor, null, search,
                 hasLocation, hasAttachment, hasSubtasks, page, pageSize);
 
+            // Ordenamiento soportado por TaskFilterDto de la API (sortBy / sortDesc)
+            if (!string.IsNullOrWhiteSpace(sortBy))
+            {
+                queryString += $"&sortBy={Uri.EscapeDataString(sortBy)}";
+            }
+            queryString += $"&sortDesc={sortDesc.ToString().ToLowerInvariant()}";
+
             var response = await _http.GetAsync($"api/tasks/admin?{queryString}");
             await ApiErrorHelper.EnsureSuccessOrThrowAsync(response, "No se pudieron cargar las tareas de administración.");
 
             var result = await response.Content.ReadFromJsonAsync<PagedResult<TaskAdminReadDto>>();
             return result ?? new PagedResult<TaskAdminReadDto>();
+        }
+
+        // GET: api/tasks/admin recorriendo todas las páginas (pageSize máximo de la API: 100)
+        public async Task<List<TaskAdminReadDto>> GetAllAdminPagesAsync(bool isDeleted)
+        {
+            const int maxPageSize = 100;
+
+            var first = await GetAllAdminAsync(
+                userId: null, projectId: null, title: null, priority: null,
+                isDeleted: isDeleted, accentColor: null, search: null,
+                hasLocation: false, hasAttachment: false, hasSubtasks: false,
+                page: 1, pageSize: maxPageSize, sortBy: "createdAt", sortDesc: true);
+
+            var all = new List<TaskAdminReadDto>(first.Items);
+            if (first.TotalPagina <= 1)
+            {
+                return all;
+            }
+
+            var pending = new List<Task<PagedResult<TaskAdminReadDto>>>();
+            for (var p = 2; p <= first.TotalPagina; p++)
+            {
+                pending.Add(GetAllAdminAsync(
+                    userId: null, projectId: null, title: null, priority: null,
+                    isDeleted: isDeleted, accentColor: null, search: null,
+                    hasLocation: false, hasAttachment: false, hasSubtasks: false,
+                    page: p, pageSize: maxPageSize, sortBy: "createdAt", sortDesc: true));
+            }
+
+            var rest = await Task.WhenAll(pending);
+            foreach (var pageResult in rest)
+            {
+                all.AddRange(pageResult.Items);
+            }
+
+            return all;
         }
 
         // DELETE: api/tasks/{id}/hard (solo Admin)

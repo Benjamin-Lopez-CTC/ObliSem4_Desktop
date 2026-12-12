@@ -90,6 +90,16 @@ namespace ObliSem4Desktop.Service
             return users ?? new List<UserReadDto>();
         }
 
+        // PATCH: api/users/{id}/block (solo Admin). La API impide que un admin se bloquee a sí mismo.
+        public async Task UpdateBlockedAsync(int userId, bool isBlocked)
+        {
+            AttachToken();
+
+            var dto = new UserBlockDto { IsBlocked = isBlocked };
+            var response = await _http.PatchAsJsonAsync($"api/users/{userId}/block", dto);
+            await ApiErrorHelper.EnsureSuccessOrThrowAsync(response, "No se pudo actualizar el bloqueo del usuario.");
+        }
+
         // Cerrar sesión local
         public void Logout() => _sesion.Cerrar();
     }

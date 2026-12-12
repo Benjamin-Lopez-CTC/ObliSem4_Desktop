@@ -1,0 +1,1087 @@
+@page "/admin"
+@rendermode InteractiveServer
+@implements IDisposable
+
+@using System.Globalization
+@using System.Net
+@using ObliSem4Desktop.Components.Pages.AdminViews
+@using ObliSem4Desktop.DTO.Filters
+@using ObliSem4Desktop.DTO.Projects
+@using ObliSem4Desktop.DTO.Tasks
+@using ObliSem4Desktop.DTO.Users
+@using ObliSem4Desktop.Service
+
+@inject SesionService Sesion
+@inject UserApiService UserService
+@inject TaskApiService TaskService
+@inject ProjectApiService ProjectService
+@inject ToastService Toast
+@inject NavigationManager Navigation
+
+<PageTitle>Administración — Memorias</PageTitle>
+
+@if (isAdmin)
+{
+    <div class="w-full max-w-[1800px] mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-5">
+        <!-- Navegación de regreso -->
+        <div>
+            <a href="/"
+               class="inline-flex items-center gap-1.5 font-mono text-xs text-subtext hover:text-ink transition-colors no-underline">
+                <span>←</span>
+                <span>Volver al Panel</span>
+            </a>
+        </div>
+
+        <!-- Encabezado -->
+        <header class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-5 border-b border-hairline">
+            <div class="min-w-0">
+                <div class="flex items-center gap-2.5">
+                    <h1 class="text-xl font-semibold tracking-tight text-ink">Administración</h1>
+                    <span class="font-mono text-[10px] font-semibold px-2 py-0.5 rounded accent-pill-purple">ADMIN</span>
+                </div>
+                <p class="text-xs text-subtext mt-1">
+                    Métricas globales, gestión de cuentas y borrado definitivo de tareas y proyectos.
+                </p>
+            </div>
+
+            <button type="button"
+                    @onclick="RefreshActiveTabAsync"
+                    disabled="@IsActiveTabLoading"
+                    title="Actualizar pestaña"
+                    class="inline-flex shrink-0 items-center gap-1.5 self-start md:self-auto rounded-md border border-hairline bg-surface px-3 py-1.5 text-xs font-medium text-subtext hover:border-hairline-strong hover:text-ink transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
+                <svg class="h-3.5 w-3.5 @(IsActiveTabLoading ? "animate-spin" : "")" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+                    <path d="M21 3v6h-6" />
+                </svg>
+                <span>Actualizar</span>
+            </button>
+        </header>
+
+        <!-- Pestañas -->
+        <div role="tablist" aria-label="Secciones de administración" class="flex flex-wrap items-center gap-2">
+            @foreach (var tab in Tabs)
+            {
+                var isActive = activeTab == tab.Key;
+                var count = GetTabCount(tab.Key);
+
+                <button type="button"
+                        id="@($"admin-tab-{tab.Key}")"
+                        role="tab"
+                        aria-selected="@(isActive ? "true" : "false")"
+                        aria-controls="@($"admin-panel-{tab.Key}")"
+                        @onclick="() => SelectTabAsync(tab.Key)"
+                        class="@GetTabClass(isActive)">
+                    <span>@tab.Label</span>
+                    @if (count.HasValue)
+                    {
+                        <span class="@(isActive ? "font-mono text-[10.5px] opacity-80 text-primary-text" : "font-mono text-[10.5px] px-1.5 py-0.5 rounded-full border border-hairline bg-elevated text-subtext")">
+                            @count
+                        </span>
+                    }
+                </button>
+            }
+        </div>
+
+        <!-- ==================== ESTADÍSTICAS ==================== -->
+        <div id="admin-panel-stats"
+             role="tabpanel"
+             aria-labelledby="admin-tab-stats"
+             class="@(activeTab == "stats" ? "" : "hidden")">
+            @if (statsMounted)
+            {
+                <AdminStatsPanel @ref="statsPanel" OnSelectUserTasks="SelectUserTasksAsync" />
+            }
+        </div>
+
+        <!-- ==================== USUARIOS ==================== -->
+        @if (activeTab == "users")
+        {
+            <div id="admin-panel-users" role="tabpanel" aria-labelledby="admin-tab-users" class="space-y-4">
+                <section class="swiss-card flex flex-wrap items-center justify-between gap-3 px-3 py-2.5" aria-label="Filtros de usuarios">
+                    <input type="search"
+                           @bind="userSearch"
+                           @bind:event="oninput"
+                           placeholder="Filtrar usuarios por email o ID..."
+                           class="swiss-input w-full sm:w-72 px-3 py-1.5 text-xs" />
+                    <span class="font-mono text-[11px] text-subtext">
+                        @FilteredUsers.Count de @users.Count usuarios
+                    </span>
+                </section>
+
+                @if (!string.IsNullOrWhiteSpace(usersError))
+                {
+                    <div class="swiss-alert-danger flex items-center justify-between gap-3" role="alert">
+                        <span>@usersError</span>
+                        <button type="button" @onclick="LoadUsersAsync" class="font-mono text-[11px] underline cursor-pointer">Reintentar</button>
+                    </div>
+                }
+
+                @if (isLoadingUsers && users.Count == 0)
+                {
+                    <div class="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-3.5">
+                        @for (var i = 0; i < 6; i++)
+                        {
+                            <div class="swiss-card p-4 h-28 animate-pulse bg-elevated/40"></div>
+                        }
+                    </div>
+                }
+                else if (FilteredUsers.Count == 0)
+                {
+                    <div class="rounded-lg border border-dashed border-hairline-strong p-10 text-center font-mono text-xs text-subtext">
+                        No se encontraron usuarios.
+                    </div>
+                }
+                else
+                {
+                    <section class="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-3.5 items-start" aria-label="Usuarios registrados">
+                        @foreach (var u in FilteredUsers)
+                        {
+                            var isSelf = u.Id == Sesion.Usuario?.Id;
+                            var isUserAdmin = string.Equals(u.Role, "Admin", StringComparison.Ordinal);
+
+                            <article class="swiss-card p-4 space-y-3 min-w-0">
+                                <div class="flex items-start justify-between gap-2">
+                                    <div class="min-w-0 space-y-1">
+                                        <h2 class="text-sm font-semibold tracking-tight text-ink truncate" title="@u.Email">@u.Email</h2>
+                                        <p class="font-mono text-[11px] text-subtext">
+                                            ID #@u.Id · Alta @FormatDate(u.CreatedAt)
+                                        </p>
+                                    </div>
+                                    <div class="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+                                        @if (u.IsBlocked)
+                                        {
+                                            <span class="font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded border border-danger-border bg-danger-soft text-danger">Bloqueado</span>
+                                        }
+                                        @if (isUserAdmin)
+                                        {
+                                            <span class="font-mono text-[10px] font-medium px-1.5 py-0.5 rounded accent-pill-purple">Administrador</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="font-mono text-[10px] font-medium px-1.5 py-0.5 rounded accent-pill-neutral">Rol: @u.Role</span>
+                                        }
+                                    </div>
+                                </div>
+
+                                <div class="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-hairline">
+                                    <button type="button"
+                                            @onclick="() => SelectUserTasksAsync(u.Id)"
+                                            class="inline-flex items-center gap-1.5 rounded-md border border-hairline bg-elevated px-2.5 py-1.5 text-xs font-medium text-ink hover:border-hairline-strong transition-colors cursor-pointer">
+                                        <svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                            <path d="M8 6h13" /><path d="M8 12h13" /><path d="M8 18h13" />
+                                            <path d="M3 6h.01" /><path d="M3 12h.01" /><path d="M3 18h.01" />
+                                        </svg>
+                                        <span>Ver tareas</span>
+                                    </button>
+
+                                    @if (isSelf)
+                                    {
+                                        <span class="font-mono text-[11px] text-subtext px-2.5 py-1.5 rounded border border-dashed border-hairline-strong">
+                                            Tu cuenta actual
+                                        </span>
+                                    }
+                                    else if (u.IsBlocked)
+                                    {
+                                        <button type="button"
+                                                disabled="@isUpdatingBlock"
+                                                @onclick="() => userToToggleBlock = u"
+                                                class="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium accent-pill-green hover:opacity-85 transition-opacity cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
+                                            <svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                                <rect x="3" y="11" width="18" height="11" rx="2" />
+                                                <path d="M7 11V7a5 5 0 0 1 9.9-1" />
+                                            </svg>
+                                            <span>Desbloquear</span>
+                                        </button>
+                                    }
+                                    else
+                                    {
+                                        <button type="button"
+                                                disabled="@isUpdatingBlock"
+                                                @onclick="() => userToToggleBlock = u"
+                                                class="swiss-btn-danger text-xs px-2.5 py-1.5">
+                                            <svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                                <circle cx="12" cy="12" r="10" />
+                                                <path d="M4.9 4.9l14.2 14.2" />
+                                            </svg>
+                                            <span>Bloquear</span>
+                                        </button>
+                                    }
+                                </div>
+                            </article>
+                        }
+                    </section>
+                }
+            </div>
+        }
+
+        <!-- ==================== TAREAS ==================== -->
+        @if (activeTab == "tasks")
+        {
+            <div id="admin-panel-tasks" role="tabpanel" aria-labelledby="admin-tab-tasks" class="space-y-4">
+                <section class="swiss-card p-3 space-y-3" aria-label="Filtros de tareas globales">
+                    <div class="flex flex-wrap items-center gap-2.5">
+                        <input type="search"
+                               @bind="taskSearchInput"
+                               @bind:event="oninput"
+                               @bind:after="DebounceTaskSearchAsync"
+                               placeholder="Buscar tareas de cualquier usuario..."
+                               class="swiss-input w-full sm:w-72 px-3 py-1.5 text-xs" />
+
+                        <select @bind="selectedUserFilter"
+                                @bind:after="ApplyTaskFiltersAsync"
+                                title="Filtrar por usuario"
+                                class="swiss-input max-w-full sm:max-w-xs px-2.5 py-1.5 text-xs">
+                            <option value="">Todos los usuarios</option>
+                            @foreach (var u in users)
+                            {
+                                <option value="@u.Id">@u.Email (#@u.Id)</option>
+                            }
+                        </select>
+
+                        <div class="flex items-center gap-1 rounded-md border border-hairline bg-elevated/60 p-0.5 text-[11px]" role="group" aria-label="Estado de las tareas">
+                            <button type="button"
+                                    @onclick="() => SetTasksDeletedAsync(false)"
+                                    class="@GetSegmentClass(!tasksShowDeleted)">
+                                Activas
+                            </button>
+                            <button type="button"
+                                    @onclick="() => SetTasksDeletedAsync(true)"
+                                    class="@GetSegmentClass(tasksShowDeleted)">
+                                En papelera
+                            </button>
+                        </div>
+
+                        @if (SelectedUserId.HasValue || !string.IsNullOrWhiteSpace(taskSearchInput) || tasksShowDeleted)
+                        {
+                            <button type="button"
+                                    @onclick="ResetTaskFiltersAsync"
+                                    class="font-mono text-[11px] text-subtext hover:text-ink px-2 py-1 cursor-pointer">
+                                Limpiar
+                            </button>
+                        }
+                    </div>
+
+                    @if (SelectedUser != null)
+                    {
+                        <div class="flex flex-wrap items-center gap-2 pt-2 border-t border-hairline">
+                            <span class="text-[11px] text-subtext">Filtrando por usuario:</span>
+                            <span class="inline-flex items-center gap-1.5 max-w-full rounded-md border border-ink bg-primary-bg text-primary-text px-2.5 py-1 text-[11px] font-medium">
+                                <span class="truncate">@SelectedUser.Email</span>
+                                <button type="button"
+                                        @onclick="ClearUserFilterAsync"
+                                        aria-label="Quitar filtro de usuario"
+                                        class="shrink-0 opacity-80 hover:opacity-100 cursor-pointer">
+                                    ✕
+                                </button>
+                            </span>
+                        </div>
+                    }
+                </section>
+
+                @if (!string.IsNullOrWhiteSpace(tasksError))
+                {
+                    <div class="swiss-alert-danger flex items-center justify-between gap-3" role="alert">
+                        <span>@tasksError</span>
+                        <button type="button" @onclick="LoadTasksAsync" class="font-mono text-[11px] underline cursor-pointer">Reintentar</button>
+                    </div>
+                }
+
+                @if (isLoadingTasks && pagedTasks == null)
+                {
+                    <div class="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-4">
+                        @for (var i = 0; i < 6; i++)
+                        {
+                            <div class="swiss-card p-4 h-36 animate-pulse bg-elevated/40"></div>
+                        }
+                    </div>
+                }
+                else if (pagedTasks == null || pagedTasks.Items.Count == 0)
+                {
+                    @if (string.IsNullOrWhiteSpace(tasksError))
+                    {
+                        <div class="rounded-lg border border-dashed border-hairline-strong p-10 text-center font-mono text-xs text-subtext">
+                            @(tasksShowDeleted ? "No hay tareas en la papelera con esos filtros." : "No se encontraron tareas con esos filtros.")
+                        </div>
+                    }
+                }
+                else
+                {
+                    <section class="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-4 items-start @(isLoadingTasks ? "opacity-60 transition-opacity" : "")" aria-label="Tareas globales">
+                        @foreach (var task in pagedTasks.Items)
+                        {
+                            var proj = GetProject(task.IdProject);
+                            var isOverdue = !task.CompletedAt.HasValue && task.DueDate.HasValue && task.DueDate.Value < DateTime.UtcNow;
+                            var isDone = task.CompletedAt.HasValue;
+
+                            <TaskCard TaskItem="@task"
+                                      Project="@proj"
+                                      CreatorEmail="@task.CreatorEmail"
+                                      IsOverdue="@isOverdue"
+                                      OnOpenDetail="_ => selectedTask = task">
+                                <FooterActions>
+                                    <span class="font-mono text-[10px] px-1.5 py-0.5 rounded @(isDone ? "accent-pill-green" : isOverdue ? "border border-danger-border bg-danger-soft text-danger" : "accent-pill-blue")">
+                                        @(isDone ? "Completada" : isOverdue ? "Vencida" : "Pendiente")
+                                    </span>
+                                    <button type="button"
+                                            disabled="@isDeletingTask"
+                                            @onclick="() => taskToHardDelete = task"
+                                            title="Eliminar permanentemente"
+                                            class="inline-flex items-center gap-1 rounded-md border border-danger-border bg-danger-soft px-2 py-1 text-[11px] font-medium text-danger hover:opacity-85 transition-opacity cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
+                                        <svg class="h-3 w-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                            <path d="M3 6h18" />
+                                            <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
+                                            <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+                                        </svg>
+                                        <span>Eliminar</span>
+                                    </button>
+                                </FooterActions>
+                            </TaskCard>
+                        }
+                    </section>
+
+                    <!-- Paginación -->
+                    <footer class="swiss-card flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-xs">
+                        <span class="font-mono text-[11px] text-subtext">
+                            Mostrando @TaskStartItem–@TaskEndItem de @pagedTasks.Total
+                        </span>
+
+                        <div class="flex items-center gap-2">
+                            <select @bind="tasksPageSize"
+                                    @bind:after="ApplyTaskFiltersAsync"
+                                    class="swiss-input px-2 py-1 text-[11px] font-mono">
+                                <option value="10">10 / pág</option>
+                                <option value="20">20 / pág</option>
+                                <option value="50">50 / pág</option>
+                            </select>
+
+                            <button type="button"
+                                    disabled="@(tasksPage <= 1 || isLoadingTasks)"
+                                    @onclick="() => GoToTasksPageAsync(tasksPage - 1)"
+                                    class="rounded border border-hairline bg-surface px-2.5 py-1 text-xs text-ink hover:border-hairline-strong disabled:opacity-40 cursor-pointer">
+                                Anterior
+                            </button>
+
+                            <span class="font-mono text-[11px] text-subtext px-1">
+                                Página @tasksPage / @Math.Max(1, pagedTasks.TotalPagina)
+                            </span>
+
+                            <button type="button"
+                                    disabled="@(tasksPage >= pagedTasks.TotalPagina || isLoadingTasks)"
+                                    @onclick="() => GoToTasksPageAsync(tasksPage + 1)"
+                                    class="rounded border border-hairline bg-surface px-2.5 py-1 text-xs text-ink hover:border-hairline-strong disabled:opacity-40 cursor-pointer">
+                                Siguiente
+                            </button>
+                        </div>
+                    </footer>
+                }
+            </div>
+        }
+
+        <!-- ==================== PROYECTOS ==================== -->
+        @if (activeTab == "projects")
+        {
+            <div id="admin-panel-projects" role="tabpanel" aria-labelledby="admin-tab-projects" class="space-y-4">
+                <section class="swiss-card flex flex-wrap items-center justify-between gap-3 px-3 py-2.5" aria-label="Filtros de proyectos">
+                    <div class="flex flex-wrap items-center gap-2.5">
+                        <input type="search"
+                               @bind="projectSearch"
+                               @bind:event="oninput"
+                               placeholder="Filtrar proyectos por nombre..."
+                               class="swiss-input w-full sm:w-72 px-3 py-1.5 text-xs" />
+
+                        <div class="flex items-center gap-1 rounded-md border border-hairline bg-elevated/60 p-0.5 text-[11px]" role="group" aria-label="Alcance de proyectos">
+                            <button type="button" @onclick='() => projectScope = "all"' class='@GetSegmentClass(projectScope == "all")'>Todos</button>
+                            <button type="button" @onclick='() => projectScope = "active"' class='@GetSegmentClass(projectScope == "active")'>Activos</button>
+                            <button type="button" @onclick='() => projectScope = "deleted"' class='@GetSegmentClass(projectScope == "deleted")'>En papelera</button>
+                        </div>
+                    </div>
+                    <span class="font-mono text-[11px] text-subtext">
+                        @FilteredProjects.Count de @projects.Count proyectos
+                    </span>
+                </section>
+
+                @if (!string.IsNullOrWhiteSpace(projectsError))
+                {
+                    <div class="swiss-alert-danger flex items-center justify-between gap-3" role="alert">
+                        <span>@projectsError</span>
+                        <button type="button" @onclick="LoadProjectsAsync" class="font-mono text-[11px] underline cursor-pointer">Reintentar</button>
+                    </div>
+                }
+
+                @if (isLoadingProjects && projects.Count == 0)
+                {
+                    <div class="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-4">
+                        @for (var i = 0; i < 6; i++)
+                        {
+                            <div class="swiss-card p-4 h-36 animate-pulse bg-elevated/40"></div>
+                        }
+                    </div>
+                }
+                else if (FilteredProjects.Count == 0)
+                {
+                    <div class="rounded-lg border border-dashed border-hairline-strong p-10 text-center font-mono text-xs text-subtext">
+                        Sin proyectos para mostrar.
+                    </div>
+                }
+                else
+                {
+                    <section class="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-4 items-start @(isLoadingProjects ? "opacity-60 transition-opacity" : "")" aria-label="Proyectos globales">
+                        @foreach (var project in FilteredProjects)
+                        {
+                            var isOverdue = IsProjectOverdue(project);
+
+                            <ProjectCard Project="@project">
+                                <FooterActions>
+                                    <div class="w-full flex flex-wrap items-center justify-between gap-2">
+                                        <div class="flex flex-wrap items-center gap-1.5">
+                                            <span class="font-mono text-[10px] text-subtext px-1.5 py-0.5 rounded border border-hairline bg-elevated">ID #@project.Id</span>
+                                            @if (project.IsDeleted)
+                                            {
+                                                <span class="font-mono text-[10px] text-subtext px-1.5 py-0.5 rounded border border-dashed border-hairline-strong">En papelera</span>
+                                            }
+                                            else
+                                            {
+                                                <span class="font-mono text-[10px] px-1.5 py-0.5 rounded accent-pill-neutral">Activo</span>
+                                            }
+                                            @if (isOverdue)
+                                            {
+                                                <span class="inline-flex items-center gap-1 font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded border border-danger-border bg-danger-soft text-danger">
+                                                    <span class="h-1.5 w-1.5 rounded-full bg-danger"></span>
+                                                    Plazo vencido
+                                                </span>
+                                            }
+                                        </div>
+                                        <button type="button"
+                                                disabled="@isDeletingProject"
+                                                @onclick="() => projectToHardDelete = project"
+                                                class="inline-flex items-center gap-1 rounded-md border border-danger-border bg-danger-soft px-2 py-1 text-[11px] font-medium text-danger hover:opacity-85 transition-opacity cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
+                                            <svg class="h-3 w-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                                <path d="M3 6h18" />
+                                                <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
+                                                <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+                                            </svg>
+                                            <span>Eliminar permanente</span>
+                                        </button>
+                                    </div>
+                                </FooterActions>
+                            </ProjectCard>
+                        }
+                    </section>
+                }
+            </div>
+        }
+    </div>
+
+    <!-- Detalle de tarea en modo solo lectura -->
+    <TaskDetailModal TaskItem="@selectedTask"
+                     Project="@GetProject(selectedTask?.IdProject)"
+                     CreatorEmail="@selectedTask?.CreatorEmail"
+                     ReadOnly="true"
+                     OnClose="() => selectedTask = null">
+        <ReadOnlyActions>
+            @if (selectedTask != null)
+            {
+                <button type="button"
+                        disabled="@isDeletingTask"
+                        @onclick="() => taskToHardDelete = selectedTask"
+                        class="swiss-btn-danger text-xs px-3 py-1.5">
+                    Eliminar permanente
+                </button>
+            }
+        </ReadOnlyActions>
+    </TaskDetailModal>
+
+    <!-- Confirmación: bloquear / desbloquear -->
+    <ConfirmModal IsOpen="@(userToToggleBlock != null)"
+                  Title="@(userToToggleBlock?.IsBlocked == true ? "Desbloquear acceso de usuario" : "Bloquear acceso de usuario")"
+                  Message="@GetBlockConfirmMessage()"
+                  ConfirmText="@(userToToggleBlock?.IsBlocked == true ? "Desbloquear" : "Bloquear usuario")"
+                  IsDanger="@(userToToggleBlock?.IsBlocked != true)"
+                  IsBusy="@isUpdatingBlock"
+                  OnConfirm="HandleConfirmToggleBlockAsync"
+                  OnCancel="() => userToToggleBlock = null" />
+
+    <!-- Confirmación: eliminar tarea permanentemente -->
+    <ConfirmModal IsOpen="@(taskToHardDelete != null)"
+                  Title="Eliminar tarea permanentemente"
+                  Message="@(taskToHardDelete == null ? "" : $"\"{taskToHardDelete.Title}\" se borrará de forma irreversible de la base de datos (incluyendo su archivo adjunto en la nube, si tuviera).")"
+                  ConfirmText="Eliminar permanente"
+                  IsDanger="true"
+                  IsBusy="@isDeletingTask"
+                  OnConfirm="HandleConfirmHardDeleteTaskAsync"
+                  OnCancel="() => taskToHardDelete = null" />
+
+    <!-- Confirmación: eliminar proyecto permanentemente -->
+    <ConfirmModal IsOpen="@(projectToHardDelete != null)"
+                  Title="Eliminar proyecto permanentemente"
+                  Message="@(projectToHardDelete == null ? "" : $"\"{projectToHardDelete.Name}\" se borrará de forma irreversible. Sus tareas vinculadas quedarán sin proyecto asignado.")"
+                  ConfirmText="Eliminar permanente"
+                  IsDanger="true"
+                  IsBusy="@isDeletingProject"
+                  OnConfirm="HandleConfirmHardDeleteProjectAsync"
+                  OnCancel="() => projectToHardDelete = null" />
+}
+
+@code {
+    private static readonly CultureInfo SpanishCulture = CultureInfo.GetCultureInfo("es-ES");
+    private static readonly (string Key, string Label)[] Tabs =
+    [
+        ("stats", "Estadísticas"),
+        ("users", "Usuarios"),
+        ("tasks", "Tareas"),
+        ("projects", "Proyectos")
+    ];
+
+    private bool isAdmin;
+    private string activeTab = "stats";
+
+    // Estadísticas
+    private AdminStatsPanel? statsPanel;
+    private bool statsMounted;
+    private bool statsDirty;
+
+    // Usuarios (compartido con el filtro de la pestaña Tareas)
+    private List<UserReadDto> users = new();
+    private bool usersLoaded;
+    private bool isLoadingUsers;
+    private Task? usersLoadInFlight;
+    private string? usersError;
+    private string userSearch = string.Empty;
+    private UserReadDto? userToToggleBlock;
+    private bool isUpdatingBlock;
+
+    // Tareas globales
+    private PagedResult<TaskAdminReadDto>? pagedTasks;
+    private bool tasksLoaded;
+    private bool isLoadingTasks;
+    private string? tasksError;
+    private string taskSearchInput = string.Empty;
+    private string taskSearch = string.Empty;
+    private string selectedUserFilter = string.Empty;
+    private bool tasksShowDeleted;
+    private int tasksPage = 1;
+    private int tasksPageSize = 10;
+    private int tasksLoadVersion;
+    private CancellationTokenSource? searchDebounceCts;
+    private TaskAdminReadDto? selectedTask;
+    private TaskAdminReadDto? taskToHardDelete;
+    private bool isDeletingTask;
+
+    // Proyectos globales (también usados para resolver el proyecto de cada tarea)
+    private List<ProjectReadDTO> projects = new();
+    private Dictionary<int, ProjectReadDTO> projectsById = new();
+    private bool projectsLoaded;
+    private bool isLoadingProjects;
+    private Task? projectsLoadInFlight;
+    private string? projectsError;
+    private string projectSearch = string.Empty;
+    private string projectScope = "all";
+    private ProjectReadDTO? projectToHardDelete;
+    private bool isDeletingProject;
+
+    private int? SelectedUserId => int.TryParse(selectedUserFilter, out var id) ? id : null;
+    private UserReadDto? SelectedUser => SelectedUserId is int id ? users.FirstOrDefault(u => u.Id == id) : null;
+
+    private int TaskStartItem => pagedTasks == null || pagedTasks.Total == 0 ? 0 : ((pagedTasks.Page - 1) * pagedTasks.PageSize) + 1;
+    private int TaskEndItem => pagedTasks == null ? 0 : Math.Min(pagedTasks.Page * pagedTasks.PageSize, pagedTasks.Total);
+
+    private bool IsActiveTabLoading => activeTab switch
+    {
+        "users" => isLoadingUsers,
+        "tasks" => isLoadingTasks,
+        "projects" => isLoadingProjects,
+        _ => false
+    };
+
+    private List<UserReadDto> FilteredUsers
+    {
+        get
+        {
+            var term = userSearch.Trim().ToLowerInvariant();
+            if (term.Length == 0) return users;
+            return users
+                .Where(u => u.Email.ToLowerInvariant().Contains(term) || u.Id.ToString().Contains(term))
+                .ToList();
+        }
+    }
+
+    private List<ProjectReadDTO> FilteredProjects
+    {
+        get
+        {
+            var term = projectSearch.Trim().ToLowerInvariant();
+            return projects
+                .Where(p => projectScope switch
+                {
+                    "active" => !p.IsDeleted,
+                    "deleted" => p.IsDeleted,
+                    _ => true
+                })
+                .Where(p => term.Length == 0 || p.Name.ToLowerInvariant().Contains(term))
+                .ToList();
+        }
+    }
+
+    protected override void OnInitialized()
+    {
+        if (!Sesion.EstaLogueado)
+        {
+            Navigation.NavigateTo("/login", replace: true);
+            return;
+        }
+
+        // Guarda de ruta: solo administradores
+        if (!string.Equals(Sesion.Usuario?.Role, "Admin", StringComparison.Ordinal))
+        {
+            Toast.ShowError("No tenés permisos para acceder a Administración.");
+            Navigation.NavigateTo("/", replace: true);
+            return;
+        }
+
+        isAdmin = true;
+        statsMounted = true;
+    }
+
+    // ==================== Pestañas ====================
+
+    private async Task SelectTabAsync(string tab)
+    {
+        if (activeTab == tab) return;
+        activeTab = tab;
+        await EnsureTabDataAsync();
+    }
+
+    private async Task EnsureTabDataAsync()
+    {
+        switch (activeTab)
+        {
+            case "stats":
+                statsMounted = true;
+                if (statsDirty && statsPanel != null)
+                {
+                    statsDirty = false;
+                    await statsPanel.ReloadAsync();
+                }
+                break;
+
+            case "users":
+                await EnsureUsersLoadedAsync();
+                break;
+
+            case "tasks":
+                var tasksNeeded = !tasksLoaded ? LoadTasksAsync() : Task.CompletedTask;
+                await Task.WhenAll(EnsureUsersLoadedAsync(), EnsureProjectsLoadedAsync(), tasksNeeded);
+                break;
+
+            case "projects":
+                await EnsureProjectsLoadedAsync();
+                break;
+        }
+    }
+
+    private async Task RefreshActiveTabAsync()
+    {
+        switch (activeTab)
+        {
+            case "stats":
+                statsDirty = false;
+                if (statsPanel != null) await statsPanel.ReloadAsync();
+                break;
+            case "users":
+                await LoadUsersAsync();
+                break;
+            case "tasks":
+                await Task.WhenAll(LoadUsersAsync(), LoadProjectsAsync(), LoadTasksAsync());
+                break;
+            case "projects":
+                await LoadProjectsAsync();
+                break;
+        }
+    }
+
+    // Desde Estadísticas o Usuarios: abre Tareas filtradas por el usuario y reinicia la paginación
+    private async Task SelectUserTasksAsync(int userId)
+    {
+        selectedUserFilter = userId.ToString();
+        tasksPage = 1;
+        tasksLoaded = false;
+        activeTab = "tasks";
+        await EnsureTabDataAsync();
+    }
+
+    private int? GetTabCount(string tab) => tab switch
+    {
+        "users" when usersLoaded => users.Count,
+        "tasks" when pagedTasks != null => pagedTasks.Total,
+        "projects" when projectsLoaded => projects.Count,
+        _ => null
+    };
+
+    // ==================== Usuarios ====================
+
+    private Task EnsureUsersLoadedAsync() =>
+        usersLoaded ? Task.CompletedTask : LoadUsersAsync();
+
+    private Task LoadUsersAsync()
+    {
+        // Evita peticiones duplicadas si ya hay una carga en curso
+        return usersLoadInFlight ??= LoadUsersCoreAsync();
+    }
+
+    private async Task LoadUsersCoreAsync()
+    {
+        isLoadingUsers = true;
+        usersError = null;
+        try
+        {
+            users = await UserService.GetAllAdminAsync();
+            usersLoaded = true;
+        }
+        catch (ApiException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            HandleUnauthorized();
+        }
+        catch (ApiException ex)
+        {
+            usersError = ex.Message;
+        }
+        catch
+        {
+            usersError = "No se pudieron cargar los usuarios.";
+        }
+        finally
+        {
+            isLoadingUsers = false;
+            usersLoadInFlight = null;
+            StateHasChanged();
+        }
+    }
+
+    private string GetBlockConfirmMessage()
+    {
+        if (userToToggleBlock == null) return string.Empty;
+        return userToToggleBlock.IsBlocked
+            ? $"\"{userToToggleBlock.Email}\" podrá volver a iniciar sesión y utilizar la aplicación."
+            : $"\"{userToToggleBlock.Email}\" no podrá iniciar sesión y cualquier sesión activa se cerrará automáticamente.";
+    }
+
+    private async Task HandleConfirmToggleBlockAsync()
+    {
+        var target = userToToggleBlock;
+        if (target == null || isUpdatingBlock) return;
+
+        // Protección local: un administrador no puede bloquearse a sí mismo (la API también lo valida)
+        if (target.Id == Sesion.Usuario?.Id)
+        {
+            userToToggleBlock = null;
+            Toast.ShowError("No podés bloquear tu propia cuenta.");
+            return;
+        }
+
+        var nextBlocked = !target.IsBlocked;
+        isUpdatingBlock = true;
+
+        try
+        {
+            await UserService.UpdateBlockedAsync(target.Id, nextBlocked);
+            target.IsBlocked = nextBlocked;
+            statsDirty = true;
+            Toast.ShowSuccess(nextBlocked
+                ? $"Se bloqueó el acceso de {target.Email}."
+                : $"Se desbloqueó la cuenta de {target.Email}.");
+        }
+        catch (ApiException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            HandleUnauthorized();
+        }
+        catch (ApiException ex)
+        {
+            Toast.ShowError(ex.Message);
+        }
+        catch
+        {
+            Toast.ShowError("No se pudo actualizar el bloqueo.");
+        }
+        finally
+        {
+            isUpdatingBlock = false;
+            userToToggleBlock = null;
+        }
+    }
+
+    // ==================== Tareas ====================
+
+    private async Task LoadTasksAsync()
+    {
+        var version = ++tasksLoadVersion;
+        isLoadingTasks = true;
+        tasksError = null;
+
+        try
+        {
+            var result = await TaskService.GetAllAdminAsync(
+                userId: SelectedUserId,
+                projectId: null,
+                title: null,
+                priority: null,
+                isDeleted: tasksShowDeleted,
+                accentColor: null,
+                search: string.IsNullOrWhiteSpace(taskSearch) ? null : taskSearch,
+                hasLocation: false,
+                hasAttachment: false,
+                hasSubtasks: false,
+                page: tasksPage,
+                pageSize: tasksPageSize,
+                sortBy: "createdAt",
+                sortDesc: true);
+
+            // Descarta respuestas de búsquedas anteriores
+            if (version != tasksLoadVersion) return;
+
+            pagedTasks = result;
+            tasksLoaded = true;
+        }
+        catch (ApiException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            HandleUnauthorized();
+        }
+        catch (ApiException ex)
+        {
+            if (version == tasksLoadVersion) tasksError = ex.Message;
+        }
+        catch
+        {
+            if (version == tasksLoadVersion) tasksError = "No se pudieron cargar las tareas.";
+        }
+        finally
+        {
+            if (version == tasksLoadVersion)
+            {
+                isLoadingTasks = false;
+            }
+        }
+    }
+
+    private async Task DebounceTaskSearchAsync()
+    {
+        searchDebounceCts?.Cancel();
+        var cts = new CancellationTokenSource();
+        searchDebounceCts = cts;
+
+        try
+        {
+            await Task.Delay(300, cts.Token);
+        }
+        catch (TaskCanceledException)
+        {
+            return;
+        }
+
+        var trimmed = taskSearchInput.Trim();
+        if (trimmed == taskSearch) return;
+
+        taskSearch = trimmed;
+        tasksPage = 1;
+        await LoadTasksAsync();
+    }
+
+    private async Task ApplyTaskFiltersAsync()
+    {
+        tasksPage = 1;
+        await LoadTasksAsync();
+    }
+
+    private async Task SetTasksDeletedAsync(bool deleted)
+    {
+        if (tasksShowDeleted == deleted) return;
+        tasksShowDeleted = deleted;
+        await ApplyTaskFiltersAsync();
+    }
+
+    private async Task ClearUserFilterAsync()
+    {
+        selectedUserFilter = string.Empty;
+        await ApplyTaskFiltersAsync();
+    }
+
+    private async Task ResetTaskFiltersAsync()
+    {
+        searchDebounceCts?.Cancel();
+        taskSearchInput = string.Empty;
+        taskSearch = string.Empty;
+        selectedUserFilter = string.Empty;
+        tasksShowDeleted = false;
+        await ApplyTaskFiltersAsync();
+    }
+
+    private async Task GoToTasksPageAsync(int page)
+    {
+        var total = Math.Max(1, pagedTasks?.TotalPagina ?? 1);
+        tasksPage = Math.Clamp(page, 1, total);
+        await LoadTasksAsync();
+    }
+
+    private async Task HandleConfirmHardDeleteTaskAsync()
+    {
+        var target = taskToHardDelete;
+        if (target == null || isDeletingTask) return;
+        isDeletingTask = true;
+
+        try
+        {
+            await TaskService.HardDeleteAsync(target.Id);
+            Toast.ShowSuccess("Tarea eliminada permanentemente.");
+
+            taskToHardDelete = null;
+            if (selectedTask?.Id == target.Id) selectedTask = null;
+
+            statsDirty = true;
+            if (target.IdProject.HasValue)
+            {
+                // Cambian los contadores del proyecto: refrescar barra lateral y lista de proyectos
+                Sesion.NotifyProjectsChanged();
+                projectsLoaded = false;
+                _ = LoadProjectsAsync();
+            }
+
+            await LoadTasksAsync();
+            if (pagedTasks != null && pagedTasks.Items.Count == 0 && tasksPage > 1)
+            {
+                tasksPage--;
+                await LoadTasksAsync();
+            }
+        }
+        catch (ApiException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            HandleUnauthorized();
+        }
+        catch (ApiException ex)
+        {
+            taskToHardDelete = null;
+            Toast.ShowError(ex.Message);
+        }
+        catch
+        {
+            taskToHardDelete = null;
+            Toast.ShowError("No se pudo eliminar la tarea.");
+        }
+        finally
+        {
+            isDeletingTask = false;
+        }
+    }
+
+    // ==================== Proyectos ====================
+
+    private Task EnsureProjectsLoadedAsync() =>
+        projectsLoaded ? Task.CompletedTask : LoadProjectsAsync();
+
+    private Task LoadProjectsAsync()
+    {
+        return projectsLoadInFlight ??= LoadProjectsCoreAsync();
+    }
+
+    private async Task LoadProjectsCoreAsync()
+    {
+        isLoadingProjects = true;
+        projectsError = null;
+        try
+        {
+            projects = await ProjectService.GetAllAdminAsync();
+            projectsById = projects.ToDictionary(p => p.Id);
+            projectsLoaded = true;
+        }
+        catch (ApiException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            HandleUnauthorized();
+        }
+        catch (ApiException ex)
+        {
+            projectsError = ex.Message;
+        }
+        catch
+        {
+            projectsError = "No se pudieron cargar los proyectos.";
+        }
+        finally
+        {
+            isLoadingProjects = false;
+            projectsLoadInFlight = null;
+            StateHasChanged();
+        }
+    }
+
+    private async Task HandleConfirmHardDeleteProjectAsync()
+    {
+        var target = projectToHardDelete;
+        if (target == null || isDeletingProject) return;
+        isDeletingProject = true;
+
+        try
+        {
+            await ProjectService.HardDeleteAsync(target.Id);
+            Toast.ShowSuccess("Proyecto eliminado permanentemente.");
+            projectToHardDelete = null;
+
+            statsDirty = true;
+            // Las tareas vinculadas quedan sin proyecto: recargar la pestaña Tareas al volver
+            tasksLoaded = false;
+
+            await LoadProjectsAsync();
+        }
+        catch (ApiException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            HandleUnauthorized();
+        }
+        catch (ApiException ex)
+        {
+            projectToHardDelete = null;
+            Toast.ShowError(ex.Message);
+        }
+        catch
+        {
+            projectToHardDelete = null;
+            Toast.ShowError("No se pudo eliminar el proyecto.");
+        }
+        finally
+        {
+            isDeletingProject = false;
+        }
+    }
+
+    // ==================== Utilidades ====================
+
+    private ProjectReadDTO? GetProject(int? projectId) =>
+        projectId is int id && projectsById.TryGetValue(id, out var p) ? p : null;
+
+    // Vencido: endDate anterior a hoy, sin estar completado, archivado ni eliminado
+    private static bool IsProjectOverdue(ProjectReadDTO p) =>
+        !p.IsDeleted
+        && p.Status != "Completado"
+        && p.Status != "Archivado"
+        && p.EndDate.HasValue
+        && p.EndDate.Value < DateOnly.FromDateTime(DateTime.Now);
+
+    private static string FormatDate(DateTime value) =>
+        value.ToLocalTime().ToString("d MMM yyyy", SpanishCulture);
+
+    private void HandleUnauthorized()
+    {
+        UserService.Logout();
+        Navigation.NavigateTo("/login", replace: true);
+    }
+
+    private static string GetTabClass(bool active) => active
+        ? "inline-flex items-center gap-2 rounded-md border border-ink bg-primary-bg text-primary-text px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer"
+        : "inline-flex items-center gap-2 rounded-md border border-hairline bg-surface text-subtext hover:text-ink hover:border-hairline-strong px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer";
+
+    private static string GetSegmentClass(bool active) => active
+        ? "px-2.5 py-1 rounded font-mono bg-surface text-ink border border-hairline cursor-pointer"
+        : "px-2.5 py-1 rounded font-mono text-subtext hover:text-ink border border-transparent cursor-pointer";
+
+    public void Dispose()
+    {
+        searchDebounceCts?.Cancel();
+        searchDebounceCts?.Dispose();
+    }
+}

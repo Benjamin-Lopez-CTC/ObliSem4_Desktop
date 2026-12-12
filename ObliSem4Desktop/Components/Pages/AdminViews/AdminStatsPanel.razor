@@ -1,0 +1,555 @@
+@* Panel de estadísticas globales de Administración (equivalente a AdminStatsPanel.tsx de la app móvil) *@
+
+@using System.Net
+@using ObliSem4Desktop.DTO.Projects
+@using ObliSem4Desktop.DTO.Tasks
+@using ObliSem4Desktop.DTO.Users
+@using ObliSem4Desktop.Service
+
+@inject TaskApiService TaskService
+@inject ProjectApiService ProjectService
+@inject UserApiService UserService
+@inject NavigationManager Navigation
+
+@if (isLoading && metrics == null)
+{
+    <!-- Esqueleto de carga -->
+    <div class="space-y-4" aria-busy="true">
+        <div class="grid grid-cols-2 xl:grid-cols-4 gap-3.5">
+            @for (var i = 0; i < 4; i++)
+            {
+                <div class="swiss-card p-4 space-y-3 animate-pulse">
+                    <div class="h-3 w-24 rounded bg-elevated"></div>
+                    <div class="h-7 w-14 rounded bg-elevated"></div>
+                    <div class="h-2.5 w-32 rounded bg-elevated"></div>
+                </div>
+            }
+        </div>
+        <div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
+            @for (var i = 0; i < 2; i++)
+            {
+                <div class="swiss-card p-4 space-y-3 animate-pulse">
+                    <div class="h-3.5 w-40 rounded bg-elevated"></div>
+                    <div class="h-24 w-full rounded bg-elevated"></div>
+                </div>
+            }
+        </div>
+        <p class="text-center font-mono text-[11px] text-subtext">Calculando métricas globales...</p>
+    </div>
+}
+else if (!string.IsNullOrWhiteSpace(errorMessage) && metrics == null)
+{
+    <div class="swiss-alert-danger flex items-center justify-between gap-3" role="alert">
+        <span>@errorMessage</span>
+        <button type="button"
+                @onclick="ReloadAsync"
+                class="font-mono text-[11px] underline cursor-pointer">
+            Reintentar
+        </button>
+    </div>
+}
+else if (metrics != null)
+{
+    var m = metrics;
+
+    <div class="space-y-4 @(isLoading ? "opacity-60 transition-opacity" : "")">
+        @if (!string.IsNullOrWhiteSpace(errorMessage))
+        {
+            <div class="swiss-alert-danger flex items-center justify-between gap-3" role="alert">
+                <span>@errorMessage</span>
+                <button type="button"
+                        @onclick="ReloadAsync"
+                        class="font-mono text-[11px] underline cursor-pointer">
+                    Reintentar
+                </button>
+            </div>
+        }
+
+        <!-- 1. Resumen global (KPIs) -->
+        <section class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5" aria-label="Resumen global">
+            <!-- Usuarios -->
+            <div class="swiss-card p-4">
+                <div class="flex items-center justify-between">
+                    <span class="text-[11px] font-medium uppercase tracking-wider text-subtext">Usuarios</span>
+                    <svg class="h-3.5 w-3.5 text-subtext" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+                        <circle cx="9" cy="7" r="4" />
+                        <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+                        <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+                    </svg>
+                </div>
+                <p class="font-mono text-2xl font-semibold tracking-tight text-ink mt-2">@m.TotalUsers</p>
+                <p class="font-mono text-[10.5px] text-subtext mt-1">
+                    @m.ActiveUsers activos · @m.BlockedUsers bloqueados · @m.AdminUsers administradores
+                </p>
+            </div>
+
+            <!-- Tareas -->
+            <div class="swiss-card p-4">
+                <div class="flex items-center justify-between">
+                    <span class="text-[11px] font-medium uppercase tracking-wider text-subtext">Tareas</span>
+                    <svg class="h-3.5 w-3.5 text-subtext" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M9 11l3 3L22 4" />
+                        <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+                    </svg>
+                </div>
+                <p class="font-mono text-2xl font-semibold tracking-tight text-ink mt-2">@m.AllTasksCount</p>
+                <p class="font-mono text-[10.5px] text-subtext mt-1">
+                    @m.ActiveTasksCount activas · @m.DeletedTasksCount en papelera
+                </p>
+                <p class="font-mono text-[10.5px] text-subtext mt-0.5">
+                    @m.CompletedCount completadas · @m.PendingCount pendientes ·
+                    <span class="@(m.OverdueCount > 0 ? "text-danger" : "")">@m.OverdueCount vencidas</span>
+                </p>
+            </div>
+
+            <!-- Completado global -->
+            <div class="swiss-card p-4">
+                <div class="flex items-center justify-between">
+                    <span class="text-[11px] font-medium uppercase tracking-wider text-subtext">Completado</span>
+                    <span class="font-mono text-xs font-semibold text-ink">@m.CompletionRate%</span>
+                </div>
+                <div class="mt-4 h-1.5 w-full rounded-full bg-elevated overflow-hidden">
+                    <div class="h-full rounded-full accent-dot-green transition-all duration-200"
+                         style="@($"width: {m.CompletionRate}%;")"></div>
+                </div>
+                <p class="font-mono text-[10.5px] text-subtext mt-2">
+                    @m.CompletedCount de @m.ActiveTasksCount tareas activas
+                </p>
+            </div>
+
+            <!-- A tiempo -->
+            <div class="swiss-card p-4">
+                <div class="flex items-center justify-between">
+                    <span class="text-[11px] font-medium uppercase tracking-wider text-subtext">Cumplimiento a tiempo</span>
+                    <span class="font-mono text-xs font-semibold text-ink">@m.OnTimePercent%</span>
+                </div>
+                <div class="mt-4 h-1.5 w-full rounded-full bg-elevated overflow-hidden">
+                    <div class="h-full rounded-full bg-ink transition-all duration-200"
+                         style="@($"width: {m.OnTimePercent}%;")"></div>
+                </div>
+                <p class="font-mono text-[10.5px] text-subtext mt-2">
+                    @m.OnTimeCount/@m.CompletedWithDueCount completadas con vencimiento
+                </p>
+            </div>
+        </section>
+
+        <div class="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
+            <!-- 2. Desglose de tareas -->
+            <section class="swiss-card p-4 space-y-4" aria-label="Desglose de tareas">
+                <h2 class="text-xs font-semibold uppercase tracking-wider text-ink">Desglose de tareas</h2>
+
+                <div class="space-y-2.5">
+                    <p class="font-mono text-[11px] text-subtext">Por estado (sobre @m.AllTasksCount totales)</p>
+                    @BarRow("Completadas", m.CompletedCount, m.AllTasksCount, "accent-dot-green", true)
+                    @BarRow("Pendientes", m.PendingCount, m.AllTasksCount, "accent-dot-blue", true)
+                    @BarRow("Vencidas (sin completar)", m.OverdueCount, m.AllTasksCount, "bg-danger", true)
+                    @BarRow("En papelera", m.DeletedTasksCount, m.AllTasksCount, "accent-dot-neutral", true)
+                </div>
+
+                <div class="space-y-2.5 pt-3 border-t border-hairline">
+                    <div class="flex items-center justify-between gap-2">
+                        <p class="font-mono text-[11px] text-subtext">Por prioridad (activas)</p>
+                        @if (m.HighPrioOverdue > 0)
+                        {
+                            <span class="inline-flex items-center gap-1 font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded border border-danger-border bg-danger-soft text-danger">
+                                <span class="h-1.5 w-1.5 rounded-full bg-danger"></span>
+                                @m.HighPrioOverdue alta@(m.HighPrioOverdue == 1 ? "" : "s") vencida@(m.HighPrioOverdue == 1 ? "" : "s")
+                            </span>
+                        }
+                    </div>
+                    @BarRow("Prioridad alta", m.HighPrioCount, m.ActiveTasksCount, "accent-dot-red", true)
+                    @BarRow("Prioridad baja", m.LowPrioCount, m.ActiveTasksCount, "accent-dot-neutral", true)
+                </div>
+
+                <div class="space-y-2.5 pt-3 border-t border-hairline">
+                    <p class="font-mono text-[11px] text-subtext">Adopción de funciones (sobre @m.ActiveTasksCount activas)</p>
+                    @BarRow("Con zona geográfica (GPS)", m.WithLocation, m.ActiveTasksCount, "accent-dot-orange", false)
+                    @BarRow("Con archivo adjunto", m.WithAttachment, m.ActiveTasksCount, "accent-dot-purple", false)
+                    @BarRow("Con subtareas", m.WithSubtasks, m.ActiveTasksCount, "accent-dot-blue", false,
+                            m.TotalSubtasks > 0 ? $"({m.DoneSubtasks}/{m.TotalSubtasks} subtareas hechas · {m.SubtasksCompletionPct}%)" : null)
+                    @BarRow("Asignadas a proyecto", m.InProject, m.ActiveTasksCount, "accent-dot-green", false,
+                            $"({m.WithoutProject} sin proyecto)")
+                </div>
+            </section>
+
+            <!-- 3. Desglose de proyectos -->
+            <section class="swiss-card p-4 space-y-4" aria-label="Desglose de proyectos">
+                <div class="flex items-center justify-between gap-2">
+                    <h2 class="text-xs font-semibold uppercase tracking-wider text-ink">Desglose de proyectos</h2>
+                    <span class="font-mono text-[11px] text-subtext">
+                        @m.ActiveProjectsCount activos · @m.DeletedProjectsCount en papelera
+                    </span>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2.5">
+                    <div class="rounded-lg border border-hairline bg-elevated p-3">
+                        <p class="text-[11px] text-subtext">Progreso promedio</p>
+                        <p class="font-mono text-lg font-semibold text-ink mt-1">@m.AvgProjectProgress%</p>
+                    </div>
+                    <div class="rounded-lg border border-hairline bg-elevated p-3">
+                        <p class="text-[11px] text-subtext">Fuera de plazo</p>
+                        <p class="font-mono text-lg font-semibold mt-1 @(m.OverdueProjects > 0 ? "text-danger" : "text-ink")">
+                            @m.OverdueProjects
+                        </p>
+                    </div>
+                </div>
+
+                <div class="space-y-2.5">
+                    <p class="font-mono text-[11px] text-subtext">Por estado (proyectos activos)</p>
+                    @BarRow("Pendiente", m.StatusPending, m.ActiveProjectsCount, "accent-dot-neutral", true)
+                    @BarRow("En progreso", m.StatusInProgress, m.ActiveProjectsCount, "accent-dot-blue", true)
+                    @BarRow("Completado", m.StatusCompleted, m.ActiveProjectsCount, "accent-dot-green", true)
+                    @BarRow("Archivado", m.StatusArchived, m.ActiveProjectsCount, "accent-dot-yellow", true)
+                </div>
+            </section>
+        </div>
+
+        <!-- 4. Actividad por usuario -->
+        <section class="swiss-card p-4 space-y-4" aria-label="Actividad por usuario">
+            <div>
+                <h2 class="text-xs font-semibold uppercase tracking-wider text-ink">Actividad por usuario</h2>
+                <p class="text-[11px] text-subtext mt-0.5">
+                    Desglose de tareas activas por cuenta creadora (hacé clic en un usuario para ver sus tareas).
+                </p>
+            </div>
+
+            @if (m.MostActive != null || m.BestCompletion != null)
+            {
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    @if (m.MostActive != null)
+                    {
+                        <button type="button"
+                                @onclick="() => SelectUserAsync(m.MostActive.User.Id)"
+                                class="text-left rounded-lg p-3 accent-pill-blue min-w-0 cursor-pointer hover:opacity-90 transition-opacity">
+                            <span class="block font-mono text-[10px] font-semibold uppercase">Más activo</span>
+                            <span class="block text-xs font-semibold text-ink truncate mt-1" title="@m.MostActive.User.Email">@m.MostActive.User.Email</span>
+                            <span class="block font-mono text-[11px] text-subtext mt-0.5">@m.MostActive.Total tareas</span>
+                        </button>
+                    }
+                    @if (m.BestCompletion != null)
+                    {
+                        <button type="button"
+                                @onclick="() => SelectUserAsync(m.BestCompletion.User.Id)"
+                                class="text-left rounded-lg p-3 accent-pill-green min-w-0 cursor-pointer hover:opacity-90 transition-opacity">
+                            <span class="block font-mono text-[10px] font-semibold uppercase">Mejor cumplimiento</span>
+                            <span class="block text-xs font-semibold text-ink truncate mt-1" title="@m.BestCompletion.User.Email">@m.BestCompletion.User.Email</span>
+                            <span class="block font-mono text-[11px] text-subtext mt-0.5">@m.BestCompletion.Pct% (@m.BestCompletion.Done/@m.BestCompletion.Total)</span>
+                        </button>
+                    }
+                </div>
+            }
+
+            @if (m.Leaderboard.Count == 0)
+            {
+                <div class="rounded-lg border border-dashed border-hairline-strong p-5 text-center font-mono text-[11px] text-subtext">
+                    No hay usuarios registrados.
+                </div>
+            }
+            else
+            {
+                <div class="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-2.5">
+                    @foreach (var row in m.Leaderboard)
+                    {
+                        var isUserAdmin = string.Equals(row.User.Role, "Admin", StringComparison.Ordinal);
+
+                        <button type="button"
+                                @onclick="() => SelectUserAsync(row.User.Id)"
+                                title="Ver tareas de @row.User.Email"
+                                class="text-left rounded-lg border border-hairline bg-elevated p-3 space-y-2 min-w-0 hover:border-hairline-strong transition-colors cursor-pointer">
+                            <span class="flex items-center justify-between gap-2 min-w-0">
+                                <span class="text-xs font-semibold text-ink truncate" title="@row.User.Email">@row.User.Email</span>
+                                <span class="flex items-center gap-1.5 shrink-0">
+                                    @if (row.User.IsBlocked)
+                                    {
+                                        <span class="font-mono text-[9.5px] font-semibold px-1.5 py-0.5 rounded border border-danger-border bg-danger-soft text-danger">Bloqueado</span>
+                                    }
+                                    <span class="font-mono text-[9.5px] font-medium px-1.5 py-0.5 rounded @(isUserAdmin ? "accent-pill-purple" : "accent-pill-neutral")">
+                                        @(isUserAdmin ? "Administrador" : row.User.Role)
+                                    </span>
+                                </span>
+                            </span>
+
+                            <span class="flex items-center justify-between gap-2">
+                                <span class="font-mono text-[11px] text-subtext">
+                                    @row.Total tot · @row.Done hechas · @row.Pending pend ·
+                                    <span class="@(row.Overdue > 0 ? "text-danger" : "")">@row.Overdue venc</span>
+                                </span>
+                                <span class="font-mono text-[11px] font-semibold text-ink">@row.Pct%</span>
+                            </span>
+
+                            <span class="block h-1 w-full rounded-full bg-surface overflow-hidden">
+                                <span class="block h-full rounded-full accent-dot-green" style="@($"width: {row.Pct}%;")"></span>
+                            </span>
+                        </button>
+                    }
+                </div>
+            }
+        </section>
+
+        <!-- 5. Actividad reciente y sistema -->
+        <section class="swiss-card p-4 space-y-4" aria-label="Actividad reciente y sistema">
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-ink">Actividad reciente y sistema</h2>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div class="rounded-lg border border-hairline bg-elevated p-3">
+                    <p class="font-mono text-[10px] uppercase text-subtext">Últimos 7 días</p>
+                    <p class="font-mono text-xs font-medium text-ink mt-1">@m.Tasks7d tareas · @m.Projects7d proyectos creados</p>
+                </div>
+                <div class="rounded-lg border border-hairline bg-elevated p-3">
+                    <p class="font-mono text-[10px] uppercase text-subtext">Últimos 30 días</p>
+                    <p class="font-mono text-xs font-medium text-ink mt-1">@m.Tasks30d tareas · @m.Projects30d proyectos creados</p>
+                </div>
+            </div>
+
+            <div class="space-y-2.5 pt-3 border-t border-hairline">
+                <p class="font-mono text-[11px] text-subtext">Preferencia de tema (@m.TotalUsers usuarios)</p>
+                @BarRow("Sistema (automático)", m.ThemeSystem, m.TotalUsers, "accent-dot-blue", false)
+                @BarRow("Claro", m.ThemeLight, m.TotalUsers, "accent-dot-yellow", false)
+                @BarRow("Oscuro", m.ThemeDark, m.TotalUsers, "accent-dot-purple", false)
+            </div>
+
+            <div class="flex items-center justify-between gap-2 pt-3 border-t border-hairline">
+                <span class="flex items-center gap-2 text-xs text-subtext min-w-0">
+                    <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect x="2" y="4" width="20" height="16" rx="2" />
+                        <path d="M22 7l-10 6L2 7" />
+                    </svg>
+                    <span>Recordatorios por correo enviados (prioridad alta)</span>
+                </span>
+                <span class="font-mono text-sm font-semibold text-ink">@m.RemindersSent</span>
+            </div>
+        </section>
+    </div>
+}
+
+@code {
+    [Parameter] public EventCallback<int> OnSelectUserTasks { get; set; }
+
+    private bool isLoading = true;
+    private string? errorMessage;
+    private StatsMetrics? metrics;
+    private int loadVersion;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await ReloadAsync();
+    }
+
+    // Recarga todas las fuentes de datos (también usado por el botón Actualizar de la página)
+    public async Task ReloadAsync()
+    {
+        var version = ++loadVersion;
+        isLoading = true;
+        errorMessage = null;
+        StateHasChanged();
+
+        try
+        {
+            var usersTask = UserService.GetAllAdminAsync();
+            var activeTasksTask = TaskService.GetAllAdminPagesAsync(isDeleted: false);
+            var deletedTasksTask = TaskService.GetAllAdminPagesAsync(isDeleted: true);
+            var projectsTask = ProjectService.GetAllAdminAsync();
+
+            await Task.WhenAll(usersTask, activeTasksTask, deletedTasksTask, projectsTask);
+
+            if (version != loadVersion) return;
+
+            metrics = StatsMetrics.Compute(usersTask.Result, activeTasksTask.Result, deletedTasksTask.Result, projectsTask.Result);
+        }
+        catch (ApiException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            UserService.Logout();
+            Navigation.NavigateTo("/login", replace: true);
+        }
+        catch (ApiException ex)
+        {
+            if (version == loadVersion) errorMessage = ex.Message;
+        }
+        catch
+        {
+            if (version == loadVersion) errorMessage = "No se pudieron cargar las estadísticas.";
+        }
+        finally
+        {
+            if (version == loadVersion)
+            {
+                isLoading = false;
+                StateHasChanged();
+            }
+        }
+    }
+
+    private Task SelectUserAsync(int userId) => OnSelectUserTasks.InvokeAsync(userId);
+
+    private RenderFragment BarRow(string label, int count, int total, string barClass, bool showDot, string? sublabel = null) => __builder =>
+    {
+        var pct = StatsMetrics.ClampPct(count, total);
+        <div class="space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2 min-w-0">
+                    @if (showDot)
+                    {
+                        <span class="h-2 w-2 shrink-0 rounded-full @barClass"></span>
+                    }
+                    <span class="text-xs font-medium text-ink truncate">@label</span>
+                    @if (!string.IsNullOrWhiteSpace(sublabel))
+                    {
+                        <span class="font-mono text-[10px] text-subtext truncate">@sublabel</span>
+                    }
+                </div>
+                <span class="shrink-0 font-mono text-xs text-subtext">
+                    <span class="font-semibold text-ink">@count</span> · @pct%
+                </span>
+            </div>
+            <div class="h-1.5 w-full rounded-full bg-elevated overflow-hidden">
+                <div class="h-full rounded-full transition-all duration-200 @barClass" style="@($"width: {pct}%;")"></div>
+            </div>
+        </div>
+    };
+
+    public sealed record LeaderboardRow(UserReadDto User, int Total, int Done, int Pending, int Overdue, int Pct);
+
+    // Métricas calculadas con la misma lógica que AdminStatsPanel.tsx (sin endpoints extra)
+    private sealed class StatsMetrics
+    {
+        public int TotalUsers, ActiveUsers, BlockedUsers, AdminUsers;
+        public int ThemeSystem, ThemeLight, ThemeDark;
+        public int AllTasksCount, ActiveTasksCount, DeletedTasksCount;
+        public int CompletedCount, PendingCount, OverdueCount;
+        public int CompletionRate, OnTimePercent, OnTimeCount, CompletedWithDueCount;
+        public int HighPrioCount, LowPrioCount, HighPrioOverdue;
+        public int WithLocation, WithAttachment, WithSubtasks, TotalSubtasks, DoneSubtasks, SubtasksCompletionPct;
+        public int InProject, WithoutProject, RemindersSent;
+        public int ActiveProjectsCount, DeletedProjectsCount, AvgProjectProgress, OverdueProjects;
+        public int StatusPending, StatusInProgress, StatusCompleted, StatusArchived;
+        public List<LeaderboardRow> Leaderboard = new();
+        public LeaderboardRow? MostActive, BestCompletion;
+        public int Tasks7d, Tasks30d, Projects7d, Projects30d;
+
+        public static int ClampPct(int numerator, int denominator)
+        {
+            if (denominator <= 0) return 0;
+            var pct = (int)Math.Round(numerator * 100.0 / denominator, MidpointRounding.AwayFromZero);
+            return Math.Clamp(pct, 0, 100);
+        }
+
+        // Las fechas de la API se guardan en UTC
+        private static DateTime AsUtc(DateTime value) =>
+            value.Kind == DateTimeKind.Local ? value.ToUniversalTime() : value;
+
+        private static bool IsTaskOverdue(TaskReadDto t, DateTime nowUtc) =>
+            !t.CompletedAt.HasValue && t.DueDate.HasValue && AsUtc(t.DueDate.Value) < nowUtc;
+
+        // Vencido: endDate anterior a hoy, sin estar completado, archivado ni eliminado
+        public static bool IsProjectOverdue(ProjectReadDTO p, DateOnly today) =>
+            !p.IsDeleted
+            && p.Status != "Completado"
+            && p.Status != "Archivado"
+            && p.EndDate.HasValue
+            && p.EndDate.Value < today;
+
+        public static StatsMetrics Compute(
+            List<UserReadDto> users,
+            List<TaskAdminReadDto> activeTasks,
+            List<TaskAdminReadDto> deletedTasks,
+            List<ProjectReadDTO> projects)
+        {
+            var nowUtc = DateTime.UtcNow;
+            var today = DateOnly.FromDateTime(DateTime.Now);
+            var m = new StatsMetrics();
+
+            // 1. Usuarios
+            m.TotalUsers = users.Count;
+            m.BlockedUsers = users.Count(u => u.IsBlocked);
+            m.ActiveUsers = m.TotalUsers - m.BlockedUsers;
+            m.AdminUsers = users.Count(u => u.Role == "Admin");
+            m.ThemeSystem = users.Count(u => u.Theme == null);
+            m.ThemeLight = users.Count(u => u.Theme == "light");
+            m.ThemeDark = users.Count(u => u.Theme == "dark");
+
+            // 2. Tareas
+            m.ActiveTasksCount = activeTasks.Count;
+            m.DeletedTasksCount = deletedTasks.Count;
+            m.AllTasksCount = m.ActiveTasksCount + m.DeletedTasksCount;
+
+            var completed = activeTasks.Where(t => t.CompletedAt.HasValue).ToList();
+            m.CompletedCount = completed.Count;
+            m.PendingCount = m.ActiveTasksCount - m.CompletedCount;
+            m.OverdueCount = activeTasks.Count(t => IsTaskOverdue(t, nowUtc));
+            m.CompletionRate = ClampPct(m.CompletedCount, m.ActiveTasksCount);
+
+            // Fórmula idéntica a TasksService.GetDashboardAsync (división entera hacia abajo)
+            var completedWithDue = completed.Where(t => t.DueDate.HasValue).ToList();
+            m.CompletedWithDueCount = completedWithDue.Count;
+            m.OnTimeCount = completedWithDue.Count(t => t.CompletedAt!.Value <= t.DueDate!.Value);
+            m.OnTimePercent = m.CompletedWithDueCount == 0 ? 0 : m.OnTimeCount * 100 / m.CompletedWithDueCount;
+
+            var high = activeTasks.Where(t => t.Priority == "high").ToList();
+            m.HighPrioCount = high.Count;
+            m.LowPrioCount = activeTasks.Count(t => t.Priority == "low");
+            m.HighPrioOverdue = high.Count(t => IsTaskOverdue(t, nowUtc));
+
+            m.WithLocation = activeTasks.Count(t => t.ZoneLatitude.HasValue && t.ZoneLongitude.HasValue);
+            m.WithAttachment = activeTasks.Count(t => !string.IsNullOrEmpty(t.AttachmentName) || !string.IsNullOrEmpty(t.AttachmentKey));
+            m.WithSubtasks = activeTasks.Count(t => t.SubtasksCount > 0);
+            m.TotalSubtasks = activeTasks.Sum(t => t.SubtasksCount);
+            m.DoneSubtasks = activeTasks.Sum(t => t.CompletedSubtasks);
+            m.SubtasksCompletionPct = ClampPct(m.DoneSubtasks, m.TotalSubtasks);
+
+            m.InProject = activeTasks.Count(t => t.IdProject.HasValue);
+            m.WithoutProject = m.ActiveTasksCount - m.InProject;
+
+            var allTasks = activeTasks.Concat(deletedTasks).ToList();
+            m.RemindersSent = allTasks.Count(t => t.Priority == "high" && t.DueEmailSent);
+
+            // 3. Proyectos
+            var activeProjects = projects.Where(p => !p.IsDeleted).ToList();
+            m.ActiveProjectsCount = activeProjects.Count;
+            m.DeletedProjectsCount = projects.Count - activeProjects.Count;
+            m.StatusPending = activeProjects.Count(p => p.Status == "Pendiente");
+            m.StatusInProgress = activeProjects.Count(p => p.Status == "En progreso");
+            m.StatusCompleted = activeProjects.Count(p => p.Status == "Completado");
+            m.StatusArchived = activeProjects.Count(p => p.Status == "Archivado");
+            m.AvgProjectProgress = activeProjects.Count == 0
+                ? 0
+                : (int)Math.Round(activeProjects.Average(p => (double)p.ProgressPercent), MidpointRounding.AwayFromZero);
+            m.OverdueProjects = activeProjects.Count(p => IsProjectOverdue(p, today));
+
+            // 4. Leaderboard (relación por email del creador normalizado)
+            var tasksByEmail = activeTasks
+                .GroupBy(t => (t.CreatorEmail ?? string.Empty).Trim().ToLowerInvariant())
+                .ToDictionary(g => g.Key, g => g.ToList());
+
+            m.Leaderboard = users
+                .Select(u =>
+                {
+                    var userTasks = tasksByEmail.TryGetValue(u.Email.Trim().ToLowerInvariant(), out var list) ? list : new List<TaskAdminReadDto>();
+                    var total = userTasks.Count;
+                    var done = userTasks.Count(t => t.CompletedAt.HasValue);
+                    var overdue = userTasks.Count(t => IsTaskOverdue(t, nowUtc));
+                    return new LeaderboardRow(u, total, done, total - done, overdue, ClampPct(done, total));
+                })
+                .OrderByDescending(r => r.Total)
+                .ThenByDescending(r => r.Pct)
+                .ToList();
+
+            m.MostActive = m.Leaderboard.Count > 0 && m.Leaderboard[0].Total > 0 ? m.Leaderboard[0] : null;
+            m.BestCompletion = m.Leaderboard
+                .Where(r => r.Total > 0)
+                .OrderByDescending(r => r.Pct)
+                .ThenByDescending(r => r.Done)
+                .FirstOrDefault();
+
+            // 5. Actividad reciente
+            var d7 = TimeSpan.FromDays(7);
+            var d30 = TimeSpan.FromDays(30);
+            m.Tasks7d = allTasks.Count(t => nowUtc - AsUtc(t.CreatedAt) <= d7);
+            m.Tasks30d = allTasks.Count(t => nowUtc - AsUtc(t.CreatedAt) <= d30);
+            m.Projects7d = projects.Count(p => nowUtc - AsUtc(p.CreatedAt) <= d7);
+            m.Projects30d = projects.Count(p => nowUtc - AsUtc(p.CreatedAt) <= d30);
+
+            return m;
+        }
+    }
+}

@@ -162,7 +162,7 @@
              @onclick:stopPropagation="true">
             @if (!string.IsNullOrWhiteSpace(CreatorEmail))
             {
-                <span class="font-mono text-[11px] text-subtext truncate">
+                <span class="font-mono text-[11px] text-subtext truncate min-w-0" title="@CreatorEmail">
                     Creador: @CreatorEmail
                 </span>
             }

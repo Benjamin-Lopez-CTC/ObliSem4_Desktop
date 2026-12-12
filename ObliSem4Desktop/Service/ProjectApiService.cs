@@ -154,6 +154,7 @@ namespace ObliSem4Desktop.Service
 
             var response = await _http.DeleteAsync($"api/projects/{id}/hard");
             await ApiErrorHelper.EnsureSuccessOrThrowAsync(response, "No se pudo eliminar el proyecto permanentemente.");
+            _sesion.NotifyProjectsChanged();
         }
     }
 }
